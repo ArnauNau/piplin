@@ -9,7 +9,7 @@
 		hazards = [],
 		instanceMap = new Map(),
 		highlightedRegisters = $bindable(new Map())
-	} = $props<{
+	}: {
 		selectedOp: string | null;
 		selectedStage?: {
 			stage: string;
@@ -21,7 +21,7 @@
 		hazards?: HazardInfo[];
 		instanceMap?: Map<ExecutionId, ExecutionInstance>;
 		highlightedRegisters?: Map<string, string>;
-	}>();
+	} = $props();
 
 	const allOps = getAllOps();
 
@@ -46,6 +46,7 @@
 
 		// Deduplication helper
 		const uniqueHazards = (hazardList: HazardInfo[]) => {
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- only used here
 			const seen = new Set<string>();
 			return hazardList.filter((h) => {
 				// Create a unique key for the hazard (ignoring specific dynamic cycle/index)
@@ -87,6 +88,7 @@
 
 	//update highlighted registers when selection changes
 	$effect(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- replaced whole, never changed
 		const newMap = new Map<string, string>();
 
 		if (selectedTraceEntry) {

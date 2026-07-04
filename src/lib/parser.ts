@@ -1,4 +1,4 @@
-import type { Instruction, InstructionType, AluOp, ParseResult, ParseError } from './types';
+import type { Instruction, AluOp, ParseResult, ParseError } from './types';
 
 // R-type: opcode rd, rs1, rs2
 const R_TYPE_OPS = ['ADD', 'SUB', 'MUL', 'AND', 'OR', 'XOR', 'SLT'];

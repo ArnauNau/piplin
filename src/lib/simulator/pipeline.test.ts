@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'bun:test';
 import { simulatePipeline } from './pipeline';
-import { defaultConfig } from '../types';
+import { defaultConfig, type Config } from '../types';
 import { parseProgram } from '../parser';
 
 // Helper to compile and run
-function runSimulation(code: string, configUpdates: any = {}) {
+function runSimulation(code: string, configUpdates: Partial<Config> = {}) {
 	const parseResult = parseProgram(code);
 	if (parseResult.errors.length > 0) {
 		throw new Error(`Parse error: ${parseResult.errors[0].message}`);

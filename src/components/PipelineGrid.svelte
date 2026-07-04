@@ -9,12 +9,12 @@
 		onInspectStage,
 		highlightedRegisters,
 		selectedTraceEntry = null
-	} = $props<{
+	}: {
 		onInspect: (entry: ExecutionInstance, index: number) => void;
 		onInspectStage?: (stage: string, cycle: number, entry: CycleEntry) => void;
 		highlightedRegisters: Map<string, string>;
 		selectedTraceEntry?: ExecutionInstance | null;
-	}>();
+	} = $props();
 
 	const stageColors: Record<string, string> = {
 		F: 'var(--stage-fetch)',
