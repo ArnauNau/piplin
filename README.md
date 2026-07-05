@@ -21,9 +21,13 @@ Piplin supports a subset of the MIPS instruction set:
 | :------------------ | :--------------------------------------------- |
 | **ALU (Register)**  | `ADD`, `SUB`, `MUL`, `AND`, `OR`, `XOR`, `SLT` |
 | **ALU (Immediate)** | `ADDI`, `ANDI`, `ORI`, `XORI`, `SLTI`          |
-| **Memory**          | `LW`, `SW`                                     |
-| **Branch**          | `BEQ`, `BNE`                                   |
+| **Memory**          | `LW`, `SW`, `LB`, `LH`, `SB`, `SH`             |
+| **Branch**          | `BEQ`, `BNE`, `BLT`, `BGE`                     |
 | **Special**         | `NOP`                                          |
+
+The byte and half-word loads and stores have the right timing, but move the whole value.
+
+Registers can be written as `$8` or `$t0`.
 
 ## Configuration
 

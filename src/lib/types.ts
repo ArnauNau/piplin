@@ -23,6 +23,7 @@ export interface Instruction {
 	aluOp?: AluOp; // for determining ALU latency
 	targetLabel?: string; // branch target label
 	label?: string; // label defined at this instruction
+	line: number; // 1-based line in the source text
 }
 
 export interface CycleEntry {
@@ -128,10 +129,13 @@ export interface ParseResult {
 	instructions: Instruction[];
 	labels: Map<string, number>;
 	errors: ParseError[];
+	registerNames: Map<string, string>; // $8 -> $t0, when the program writes it that way
 }
 
 export interface ParseError {
-	line: number;
+	line: number; // 1-based
+	from: number; // first column of the faulty text, 0-based
+	to: number; // column after the faulty text
 	message: string;
 }
 
