@@ -1,9 +1,16 @@
 import { describe, it, expect } from 'bun:test';
 import { parseProgram } from './parser';
+import { EXAMPLES } from './examples';
 
 const messages = (code: string) => parseProgram(code).errors.map((e) => e.message);
 
 describe('Parser', () => {
+	it('accepts every example', () => {
+		for (const example of EXAMPLES) {
+			expect(messages(example.code)).toEqual([]);
+		}
+	});
+
 	it('reads register names and numbers as the same registers', () => {
 		const { instructions, errors, registerNames } = parseProgram(
 			'ADD $t0, $zero, $ra\nADD r8, x0, $31\nADD $S8, $fp, $sp'
