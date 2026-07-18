@@ -60,6 +60,23 @@ export interface BranchPrediction {
 	flushCycles: number; // cycles lost due to misprediction
 }
 
+//register file change, written in the W stage of the given cycle
+export interface RegisterWrite {
+	cycle: number;
+	executionId: ExecutionId;
+	register: string;
+	value: number;
+}
+
+//memory read or written at the end of the M stage, in the given cycle
+export interface MemoryAccess {
+	cycle: number;
+	executionId: ExecutionId;
+	kind: 'load' | 'store';
+	address: number;
+	value: number;
+}
+
 export interface RegisterFile {
 	[register: string]: number;
 }
@@ -146,6 +163,9 @@ export interface SimulationResult {
 	hazards: HazardInfo[];
 	predictions: BranchPrediction[];
 	mispredictions: number;
+	registerWrites: RegisterWrite[]; // in cycle order
+	memoryAccesses: MemoryAccess[]; // in cycle order
+	truncated: boolean; // true = stopped at the cycle limit before the program ended
 	finalRegisters: RegisterFile;
 	finalMemory: Memory;
 }

@@ -10,7 +10,9 @@ import type {
 	ForwardingInfo,
 	BranchPrediction,
 	ExecutionInstance,
-	ExecutionId
+	ExecutionId,
+	RegisterWrite,
+	MemoryAccess
 } from '../types';
 import { createDefaultRegisters } from '../types';
 import {
@@ -19,6 +21,8 @@ import {
 	executeStore,
 	evaluateBranch,
 	setRegValue,
+	getRegValue,
+	calculateAddress,
 	cloneRegisters,
 	cloneMemory
 } from './execution';
@@ -40,6 +44,9 @@ interface ActiveStage {
 	stage: PipelineStage;
 }
 
+//shared by every empty cycle: long loops have hundreds of thousands of them
+const BUBBLE: CycleEntry = Object.freeze({ stage: 'bubble' });
+
 export function simulatePipeline(
 	instructions: Instruction[],
 	labels: Map<string, number>,
@@ -53,6 +60,9 @@ export function simulatePipeline(
 			hazards: [],
 			predictions: [],
 			mispredictions: 0,
+			registerWrites: [],
+			memoryAccesses: [],
+			truncated: false,
 			finalRegisters: config.initialRegisters ?? createDefaultRegisters(),
 			finalMemory: config.initialMemory ?? new Map()
 		};
@@ -70,6 +80,8 @@ export function simulatePipeline(
 	const instanceMap: Map<ExecutionId, ExecutionInstance> = new Map();
 	const hazards: HazardInfo[] = [];
 	const predictions: BranchPrediction[] = [];
+	const registerWrites: RegisterWrite[] = [];
+	const memoryAccesses: MemoryAccess[] = [];
 
 	//execution instance tracking
 	let nextExecutionId: ExecutionId = 0;
@@ -98,6 +110,7 @@ export function simulatePipeline(
 
 	//to prevent infinite loops (no static analysis for now)
 	const MAX_CYCLES = 1000;
+	let finished = false;
 
 	//initialize first instruction in Fetch
 	if (instructions.length > 0) {
@@ -133,6 +146,7 @@ export function simulatePipeline(
 		//check termination
 		const isPipelineEmpty = Object.values(stages).every((stage) => stage === null);
 		if (isPipelineEmpty && pc >= instructions.length && cycle > 1) {
+			finished = true;
 			break;
 		}
 
@@ -142,12 +156,14 @@ export function simulatePipeline(
 
 		//#region WRITEBACK STAGE
 		if (stages.W && !stages.W.stage.flushed) {
-			const { stage } = stages.W;
+			const { stage, executionId } = stages.W;
 			const { instr } = stage;
 			//write result to register file
 			if (instr && instr.rd && instr.rd !== '$0') {
 				if (instr.type === 'alu' || instr.type === 'load') {
-					setRegValue(regs, instr.rd, stage.computedValue ?? 0);
+					const value = stage.computedValue ?? 0;
+					setRegValue(regs, instr.rd, value);
+					registerWrites.push({ cycle, executionId, register: instr.rd, value });
 				}
 			}
 		}
@@ -164,6 +180,13 @@ export function simulatePipeline(
 				if (stage.cycleInStage === stage.totalCyclesInStage) {
 					if (instr.type === 'load') {
 						memResult = executeLoad(instr, regs, mem);
+						memoryAccesses.push({
+							cycle,
+							executionId,
+							kind: 'load',
+							address: calculateAddress(instr, regs),
+							value: memResult
+						});
 						if (instr.rd && config.forwarding.memToEx) {
 							forwardableResults.set(instr.rd, {
 								value: memResult,
@@ -173,6 +196,13 @@ export function simulatePipeline(
 						}
 					} else if (instr.type === 'store') {
 						executeStore(instr, regs, mem);
+						memoryAccesses.push({
+							cycle,
+							executionId,
+							kind: 'store',
+							address: calculateAddress(instr, regs),
+							value: getRegValue(regs, instr.rs2 ?? '$0')
+						});
 					} else if (instr.type === 'alu' && instr.rd && config.forwarding.memToEx) {
 						forwardableResults.set(instr.rd, {
 							value: stage.computedValue ?? 0,
@@ -420,7 +450,7 @@ export function simulatePipeline(
 			const instance = instanceMap.get(execId);
 			if (!instance) return;
 			while (instance.timeline.length < cycle - 1) {
-				instance.timeline.push({ stage: 'bubble' });
+				instance.timeline.push(BUBBLE);
 			}
 			instance.timeline[cycle - 1] = entry;
 		};
@@ -473,7 +503,7 @@ export function simulatePipeline(
 					if (instance) {
 						//ensure timeline is filled up to current cycle (bubbles/stalls already added)
 						while (instance.timeline.length < cycle) {
-							instance.timeline.push({ stage: 'bubble' });
+							instance.timeline.push(BUBBLE);
 						}
 						//write flush entry for NEXT cycle (index = cycle)
 						instance.timeline[cycle] = { stage: sName, flushed: true };
@@ -609,7 +639,7 @@ export function simulatePipeline(
 
 			//backfill bubbles for missed cycles
 			while (instance.timeline.length < cycle) {
-				instance.timeline.push({ stage: 'bubble' });
+				instance.timeline.push(BUBBLE);
 			}
 
 			stages.F = {
@@ -645,7 +675,7 @@ export function simulatePipeline(
 	const totalCycles = cycle - 1;
 	for (const t of trace) {
 		while (t.timeline.length < totalCycles) {
-			t.timeline.push({ stage: 'bubble' });
+			t.timeline.push(BUBBLE);
 		}
 	}
 
@@ -656,6 +686,9 @@ export function simulatePipeline(
 		hazards,
 		predictions,
 		mispredictions: predictions.filter((p) => !p.correct).length,
+		registerWrites,
+		memoryAccesses,
+		truncated: !finished,
 		finalRegisters: regs,
 		finalMemory: mem
 	};
