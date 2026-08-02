@@ -1,128 +1,81 @@
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
-	import { EXAMPLES } from '$lib/examples';
+	import { getView } from '$lib/view.svelte';
 
-	const state = getAppState();
+	let { onLeave }: { onLeave: () => void } = $props();
 
-	let textareaRef: HTMLTextAreaElement;
+	const app = getAppState();
+	const view = getView();
 
-	function handleInput(e: Event) {
-		const target = e.target as HTMLTextAreaElement;
-		state.code = target.value;
+	let textarea: HTMLTextAreaElement;
+
+	function handleInput() {
+		app.code = textarea.value;
+		view.clear();
+		followCaret();
+	}
+
+	function followCaret() {
+		const before = textarea.value.slice(0, textarea.selectionStart);
+		view.caretLine = before.split('\n').length;
 	}
 
 	function handleKeyDown(e: KeyboardEvent) {
-		// Tab inserts spaces instead of changing focus
-		if (e.key === 'Tab') {
+		if (e.key === 'Escape') {
+			onLeave();
+		} else if (e.key === 'Tab') {
+			// Tab inserts spaces instead of changing focus
 			e.preventDefault();
-			const start = textareaRef.selectionStart;
-			const end = textareaRef.selectionEnd;
-			const value = textareaRef.value;
-			textareaRef.value = value.substring(0, start) + '  ' + value.substring(end);
-			textareaRef.selectionStart = textareaRef.selectionEnd = start + 2;
-			state.code = textareaRef.value;
+			const { selectionStart: start, selectionEnd: end } = textarea;
+			textarea.setRangeText('    ', start, end, 'end');
+			handleInput();
 		}
 	}
 </script>
 
-<div class="editor-container">
-	<div class="editor-header">
-		<h3>Instructions</h3>
-		<div class="examples">
-			<span>Examples:</span>
-			{#each EXAMPLES as example (example.id)}
-				<button title={example.about} onclick={() => state.loadExample(example.id)}
-					>{example.name}</button
-				>
-			{/each}
-		</div>
-	</div>
-
+<div class="editor">
 	<textarea
-		bind:this={textareaRef}
-		value={state.code}
+		bind:this={textarea}
+		value={app.code}
 		oninput={handleInput}
 		onkeydown={handleKeyDown}
+		onkeyup={followCaret}
+		onclick={followCaret}
+		onblur={() => (view.caretLine = null)}
 		spellcheck="false"
-		placeholder="Enter instructions..."
+		aria-label="Program"
+		placeholder="ADDI $1, $0, 10"
 	></textarea>
 
-	{#if state.parseErrors.length > 0}
-		<div class="errors">
-			{#each state.parseErrors as error}
-				<div class="error">Line {error.line}: {error.message}</div>
+	{#if app.errors.length > 0}
+		<ul class="errors" aria-label="Errors">
+			{#each app.errors as error (`${error.line}:${error.from}`)}
+				<li><span class="line">{error.line}</span>{error.message}</li>
 			{/each}
-		</div>
+		</ul>
 	{/if}
 </div>
 
 <style>
-	.editor-container {
+	.editor {
 		display: flex;
 		flex-direction: column;
 		height: 100%;
-		background: var(--bg-secondary);
-		overflow: hidden;
-	}
-
-	.editor-header {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 0.5rem;
-		padding: 0.75rem 1rem;
-		background: var(--bg-tertiary);
-		border-bottom: 1px solid var(--border-color);
-	}
-
-	.editor-header h3 {
-		margin: 0;
-		font-size: 0.875rem;
-		font-weight: 600;
-		color: var(--text-primary);
-	}
-
-	.examples {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-		align-items: center;
-		font-size: 0.75rem;
-		width: 100%;
-		padding-bottom: 0.25rem;
-	}
-
-	.examples span {
-		color: var(--text-secondary);
-	}
-
-	.examples button {
-		padding: 0.25rem 0.5rem;
-		font-size: 0.7rem;
-		background: var(--bg-secondary);
-		border: 1px solid var(--border-color);
-		border-radius: 4px;
-		color: var(--text-secondary);
-		cursor: pointer;
-		transition: all 0.15s ease;
-	}
-
-	.examples button:hover {
-		background: var(--accent-color);
-		color: white;
-		border-color: var(--accent-color);
+		min-height: 0;
+		background: var(--bg-primary);
 	}
 
 	textarea {
 		flex: 1;
-		padding: 1rem;
-		font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', monospace;
-		font-size: 0.875rem;
-		line-height: 1.5;
-		background: var(--bg-primary);
+		min-height: 0;
+		padding: 0.5rem 0.75rem;
+		font-family: var(--font-mono);
+		font-size: 0.8125rem;
+		line-height: 1.6;
 		color: var(--text-primary);
-		border: none;
 		resize: none;
+		background: none;
+		border: none;
 		outline: none;
 	}
 
@@ -131,14 +84,29 @@
 	}
 
 	.errors {
-		padding: 0.5rem 1rem;
+		flex-shrink: 0;
+		max-height: 30%;
+		margin: 0;
+		padding: 0.25rem 0;
+		overflow-y: auto;
+		list-style: none;
 		background: var(--error-bg);
 		border-top: 1px solid var(--error-border);
 	}
 
-	.error {
+	.errors li {
+		display: flex;
+		gap: 0.5rem;
+		padding: 0.25rem 0.75rem;
 		font-size: 0.75rem;
-		color: var(--error-color);
-		padding: 0.25rem 0;
+		line-height: 1.4;
+		color: var(--error-text);
+	}
+
+	.errors .line {
+		min-width: 1.5rem;
+		font-family: var(--font-mono);
+		text-align: right;
+		opacity: 0.8;
 	}
 </style>

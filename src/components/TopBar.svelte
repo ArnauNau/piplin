@@ -1,0 +1,138 @@
+<script lang="ts">
+	import { getAppState } from '$lib/stores.svelte';
+	import { EXAMPLES } from '$lib/examples';
+	import Popover from './controls/Popover.svelte';
+
+	let {
+		onHelp
+	}: {
+		onHelp: () => void;
+	} = $props();
+
+	const app = getAppState();
+</script>
+
+<header>
+	<h1>
+		<svg viewBox="0 0 24 18" width="24" height="18" aria-hidden="true">
+			<path fill="var(--stage-fetch)" d="M0 0h7v5H0zM8.5 6.5h7v5h-7zM17 13h7v5h-7z" />
+			<path fill="var(--stage-decode)" d="M8.5 0h7v5h-7zM17 6.5h7v5h-7z" />
+			<path fill="var(--stage-execute)" d="M17 0h7v5h-7z" />
+		</svg>
+		Piplin
+	</h1>
+
+	<Popover label="Examples">
+		{#snippet children(close)}
+			<ul>
+				{#each EXAMPLES as example (example.id)}
+					<li>
+						<button
+							aria-current={app.code === example.code}
+							onclick={() => {
+								app.loadExample(example.code);
+								close();
+							}}
+						>
+							<b>{example.name}</b>
+							<span>{example.about}</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
+		{/snippet}
+	</Popover>
+
+	<div class="right">
+		<button onclick={onHelp}>Help</button>
+	</div>
+</header>
+
+<style>
+	header {
+		display: flex;
+		flex-shrink: 0;
+		gap: 0.5rem;
+		align-items: center;
+		padding: 0.4375rem 0.75rem;
+		border-bottom: 1px solid var(--border-color);
+	}
+
+	h1 {
+		display: flex;
+		gap: 0.5rem;
+		align-items: center;
+		margin-right: 0.75rem;
+		font-size: 0.9375rem;
+		font-weight: 600;
+	}
+
+	.right {
+		display: flex;
+		gap: 0.5rem;
+		margin-left: auto;
+	}
+
+	.right button {
+		height: 1.625rem;
+		padding: 0 0.625rem;
+		font-size: 0.75rem;
+		color: var(--text-primary);
+		white-space: nowrap;
+		background: var(--bg-tertiary);
+		border: 1px solid var(--border-color);
+		border-radius: 2px;
+	}
+
+	.right button:hover {
+		border-color: var(--border-strong);
+	}
+
+	ul {
+		width: 17rem;
+		max-width: calc(100vw - 16px);
+		margin: 0;
+		padding: 0.25rem;
+		list-style: none;
+	}
+
+	li button {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		padding: 0.375rem 0.625rem;
+		font-size: 0.8125rem;
+		line-height: 1.35;
+		text-align: left;
+		color: var(--text-primary);
+		background: none;
+		border: none;
+		border-radius: 4px;
+	}
+
+	li b {
+		font-weight: 600;
+	}
+
+	li span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		font-size: 0.75rem;
+		color: var(--text-secondary);
+		white-space: nowrap;
+	}
+
+	li button:hover {
+		background: var(--row-highlight);
+	}
+
+	li button[aria-current='true'] {
+		box-shadow: inset 2px 0 0 var(--accent-color);
+	}
+
+	@media (pointer: coarse) {
+		.right button {
+			height: 2.25rem;
+		}
+	}
+</style>

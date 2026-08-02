@@ -1,17 +1,15 @@
 # Piplin
 
-**A powerful, interactive pipeline visualizer for MIPS.**
+**An interactive pipeline visualizer for MIPS.**
 
-Piplin is a web-based CPU simulation tool designed to help students and engineers visualize how instructions flow through a classic MIPS 5-stage pipeline. It provides deep insights into data hazards, forwarding logic, and branch prediction.
+Piplin shows how a MIPS program moves through a five-stage pipeline, cycle by cycle, and explains every stall, forward and misprediction.
 
-## Key Features
+## Features
 
-- **Dynamic Execution Trace**: Unlike static grids, Piplin shows a real-time trace of instruction execution, clearly demarcating stalls, bubbles (stalls), and multi-cycle operations.
-- **Visual Hazard Detection**: Automatically identifies RAW (Read-After-Write) hazards and visualizes how the pipeline handles them.
-- **Configurable Forwarding**: Toggle and visualize EX→EX and MEM→EX forwarding paths to see their impact on pipeline performance.
-- **Branch Prediction**: Simulate 1-bit and 2-bit branch predictors and observe the cost of mispredictions and subsequent flushes.
-- **Instruction Documentation**: Integrated reference for all supported instructions, accessible directly from the visualization.
-- **Modern Aesthetic**: No need for software that looks like it was made in the 90s.
+- **Instant**: the pipeline updates as you type, also in programs of a thousand cycles.
+- **Explains itself**: point at any cell to see what happens there, with real values, and why it waits: "Waits for `$1`, which `LW` has ready after cycle 5".
+- **Registers and memory at every cycle**: step through with the arrow keys and watch them change.
+- **Configurable**: latencies, EX→EX and MEM→EX forwarding, branch prediction and register file timing. It tells you what each change did to the total.
 
 ## Supported Instructions
 
@@ -31,11 +29,12 @@ Registers can be written as `$8` or `$t0`.
 
 ## Configuration
 
-Tailor the simulation to your needs through the configuration sidebar:
+The settings are above the grid:
 
 - **Stage Latencies**: Configure how many cycles the ALU, Multiplier, and Memory access take.
 - **Forwarding Paths**: Enable or disable specific forwarding bypasses.
-- **Predictor Settings**: Choose between `None`, `1-bit`, and `2-bit` branch prediction, and set the initial state (Taken/Not Taken).
+- **Branch Guess**: Choose between `None`, `1-bit`, and `2-bit` branch prediction, and the first guess (taken or not taken).
+- **Registers**: Allow reading a register in the cycle it is written, and set start values.
 
 ## Tech Stack
 
@@ -82,8 +81,7 @@ bun test
 
 ### Building for Production
 
-The SvelteKit project is configured to be built into a static website, ready to be served by any static web server. (There are multiple high-quality free options available, such as Cloudflare Pages, GitHub Pages, Netlify, Vercel, etc)
-Server-Side Rendering (SSR) can be enabled by changing the adapter settings in `svelte.config.ts`, which also has specific options for some hosting providers.
+Builds a static site you can host anywhere. For server-side rendering, change the adapter in `svelte.config.js`.
 
 ```sh
 bun run build
@@ -93,10 +91,9 @@ npm run build
 
 ## Future Plans
 
-- **Interactive Debugger**: Step-by-step execution with real-time register and memory inspection.
-- **Live Memory View**: A visual, interactive map of the simulated memory space.
-- **Trace Export**: Support for exporting execution traces to JSON or CSV for further analysis.
-- **Custom Architectures**: Tools for defining custom pipeline stages and specialized functional units.
+- Playback at a chosen speed
+- Export traces to JSON or CSV
+- Custom pipeline stages
 
 ---
 

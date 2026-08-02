@@ -183,30 +183,34 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 		],
 		example: 'LW $1, 4($2)  # $1 = Memory[$2 + 4]'
 	},
-	// LB: {
-	// 	name: 'LB',
-	// 	type: 'I',
-	// 	format: 'LB rd, offset(rs1)',
-	// 	description: 'Loads a byte from memory at address rs1 + offset into rd.',
-	// 	operands: [
-	// 		{ name: 'rd', desc: 'Destination register' },
-	// 		{ name: 'offset', desc: 'Byte offset' },
-	// 		{ name: 'rs1', desc: 'Base address register' }
-	// 	],
-	// 	example: 'LB $1, 0($2)  # $1 = Memory[$2 + 0]'
-	// },
-	// LH: {
-	// 	name: 'LH',
-	// 	type: 'I',
-	// 	format: 'LH rd, offset(rs1)',
-	// 	description: 'Loads a half-word from memory at address rs1 + offset into rd.',
-	// 	operands: [
-	// 		{ name: 'rd', desc: 'Destination register' },
-	// 		{ name: 'offset', desc: 'Byte offset' },
-	// 		{ name: 'rs1', desc: 'Base address register' }
-	// 	],
-	// 	example: 'LH $1, 2($2)  # $1 = Memory[$2 + 2]'
-	// },
+	LB: {
+		name: 'LB',
+		type: 'I',
+		format: 'LB rd, offset(rs1)',
+		description:
+			'Loads from memory at address rs1 + offset into rd. The timing is that of a byte load, but the whole stored value is read.',
+		operation: 'R[rd] ← Mem[R[rs1] + offset]',
+		operands: [
+			{ name: 'rd', desc: 'Destination register' },
+			{ name: 'offset', desc: 'Byte offset' },
+			{ name: 'rs1', desc: 'Base address register' }
+		],
+		example: 'LB $1, 0($2)  # $1 = Memory[$2 + 0]'
+	},
+	LH: {
+		name: 'LH',
+		type: 'I',
+		format: 'LH rd, offset(rs1)',
+		description:
+			'Loads from memory at address rs1 + offset into rd. The timing is that of a half-word load, but the whole stored value is read.',
+		operation: 'R[rd] ← Mem[R[rs1] + offset]',
+		operands: [
+			{ name: 'rd', desc: 'Destination register' },
+			{ name: 'offset', desc: 'Byte offset' },
+			{ name: 'rs1', desc: 'Base address register' }
+		],
+		example: 'LH $1, 2($2)  # $1 = Memory[$2 + 2]'
+	},
 	SW: {
 		name: 'SW',
 		type: 'S',
@@ -220,30 +224,34 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 		],
 		example: 'SW $1, 8($2)  # Memory[$2 + 8] = $1'
 	},
-	// SB: {
-	// 	name: 'SB',
-	// 	type: 'S',
-	// 	format: 'SB rs2, offset(rs1)',
-	// 	description: 'Stores byte from register rs2 into memory at address rs1 + offset.',
-	// 	operands: [
-	// 		{ name: 'rs2', desc: 'Source register (value to store)' },
-	// 		{ name: 'offset', desc: 'Byte offset' },
-	// 		{ name: 'rs1', desc: 'Base address register' }
-	// 	],
-	// 	example: 'SB $1, 0($2)  # Memory[$2 + 0] = $1'
-	// },
-	// SH: {
-	// 	name: 'SH',
-	// 	type: 'S',
-	// 	format: 'SH rs2, offset(rs1)',
-	// 	description: 'Stores half-word from register rs2 into memory at address rs1 + offset.',
-	// 	operands: [
-	// 		{ name: 'rs2', desc: 'Source register (value to store)' },
-	// 		{ name: 'offset', desc: 'Byte offset' },
-	// 		{ name: 'rs1', desc: 'Base address register' }
-	// 	],
-	// 	example: 'SH $1, 2($2)  # Memory[$2 + 2] = $1'
-	// },
+	SB: {
+		name: 'SB',
+		type: 'S',
+		format: 'SB rs2, offset(rs1)',
+		description:
+			'Stores rs2 into memory at address rs1 + offset. The timing is that of a byte store, but the whole value is stored.',
+		operation: 'Mem[R[rs1] + offset] ← R[rs2]',
+		operands: [
+			{ name: 'rs2', desc: 'Source register (value to store)' },
+			{ name: 'offset', desc: 'Byte offset' },
+			{ name: 'rs1', desc: 'Base address register' }
+		],
+		example: 'SB $1, 0($2)  # Memory[$2 + 0] = $1'
+	},
+	SH: {
+		name: 'SH',
+		type: 'S',
+		format: 'SH rs2, offset(rs1)',
+		description:
+			'Stores rs2 into memory at address rs1 + offset. The timing is that of a half-word store, but the whole value is stored.',
+		operation: 'Mem[R[rs1] + offset] ← R[rs2]',
+		operands: [
+			{ name: 'rs2', desc: 'Source register (value to store)' },
+			{ name: 'offset', desc: 'Byte offset' },
+			{ name: 'rs1', desc: 'Base address register' }
+		],
+		example: 'SH $1, 2($2)  # Memory[$2 + 2] = $1'
+	},
 	BEQ: {
 		name: 'BEQ',
 		type: 'B',

@@ -1,322 +1,127 @@
 <script lang="ts">
+	import TopBar from '../components/TopBar.svelte';
 	import InstructionEditor from '../components/InstructionEditor.svelte';
-	import ConfigSidebar from '../components/ConfigSidebar.svelte';
+	import ConfigBar from '../components/ConfigBar.svelte';
+	import Results from '../components/Results.svelte';
 	import PipelineGrid from '../components/PipelineGrid.svelte';
+	import RegisterStrip from '../components/RegisterStrip.svelte';
 	import StatusBar from '../components/StatusBar.svelte';
-	import DocumentationPanel from '../components/DocumentationPanel.svelte';
-	import type { CycleEntry, ExecutionInstance } from '$lib/types';
-	import { getAppState } from '$lib/stores.svelte';
+	import HelpDialog from '../components/HelpDialog.svelte';
+	import EdgeStrip from '../components/controls/EdgeStrip.svelte';
+	import Resizer from '../components/controls/Resizer.svelte';
 
-	const appState = getAppState();
+	const EDITOR = { usual: 340, min: 220, max: 720 };
 
-	let panelOpen = $state(true);
-	let docsOpen = $state(true);
+	let grid: PipelineGrid;
+	let help: HelpDialog;
 
-	let selectedInstruction = $state<string | null>(null);
-	let selectedTraceEntry = $state<ExecutionInstance | null>(null);
-	let selectedTraceIndex = $state<number>(-1);
+	let editorOpen = $state(true);
+	let editorWidth = $state(EDITOR.usual);
 
-	let selectedStage = $state<{
-		stage: string;
-		cycle: number;
-		entry: CycleEntry;
-	} | null>(null);
-
-	function handleInstructionSelect(entry: ExecutionInstance, index: number) {
-		selectedInstruction = entry.instruction.opcode.toUpperCase();
-		selectedTraceEntry = entry;
-		selectedTraceIndex = index;
-		selectedStage = null;
-		if (!docsOpen) {
-			docsOpen = true;
-		}
-	}
-
-	function handleStageSelect(stage: string, cycle: number, entry: CycleEntry) {
-		selectedStage = { stage, cycle, entry };
-		selectedInstruction = null;
-		selectedTraceEntry = null;
-		selectedTraceIndex = -1;
-		if (!docsOpen) {
-			docsOpen = true;
-		}
-	}
-
-	let leftPanelWidth = $state(400);
-	let rightPanelWidth = $state(500);
-	let isDraggingLeft = $state(false);
-	let isDraggingRight = $state(false);
-
-	let highlightedRegisters = $state<Map<string, string>>(new Map());
-
-	function startResizeLeft(e: MouseEvent) {
-		e.preventDefault();
-		isDraggingLeft = true;
-		window.addEventListener('mousemove', handleResizeLeft);
-		window.addEventListener('mouseup', stopResizeLeft);
-	}
-
-	function handleResizeLeft(e: MouseEvent) {
-		if (isDraggingLeft) {
-			//clamp between 250px - 700px
-			leftPanelWidth = Math.max(250, Math.min(700, e.clientX));
-		}
-	}
-
-	function stopResizeLeft() {
-		isDraggingLeft = false;
-		window.removeEventListener('mousemove', handleResizeLeft);
-		window.removeEventListener('mouseup', stopResizeLeft);
-	}
-
-	function startResizeRight(e: MouseEvent) {
-		e.preventDefault();
-		isDraggingRight = true;
-		window.addEventListener('mousemove', handleResizeRight);
-		window.addEventListener('mouseup', stopResizeRight);
-	}
-
-	function handleResizeRight(e: MouseEvent) {
-		if (isDraggingRight) {
-			//clamp between 250px - 700px. Right panel width is (WindowWidth - MouseX)
-			rightPanelWidth = Math.max(250, Math.min(700, window.innerWidth - e.clientX));
-		}
-	}
-
-	function stopResizeRight() {
-		isDraggingRight = false;
-		window.removeEventListener('mousemove', handleResizeRight);
-		window.removeEventListener('mouseup', stopResizeRight);
+	function toggleEditor() {
+		editorOpen = !editorOpen;
 	}
 </script>
 
 <svelte:head>
-	<title>Pipeline Visualizer</title>
-	<meta name="description" content="CPU Pipeline Visualization Tool for RISC-V instructions" />
+	<title>Piplin: MIPS pipeline visualizer</title>
+	<meta
+		name="description"
+		content="Write MIPS assembly and see how it goes through a five-stage pipeline, with every stall, forward and wrong branch guess explained."
+	/>
 </svelte:head>
 
-<div class="app-container" class:dragging={isDraggingLeft || isDraggingRight}>
-	<div class="main-content">
-		<!-- Collapsible left panel -->
-		<div
-			class="left-panel"
-			class:open={panelOpen}
-			style="width: {panelOpen ? leftPanelWidth + 'px' : ''}"
-		>
-			<button
-				class="panel-toggle"
-				onclick={() => (panelOpen = !panelOpen)}
-				aria-label="Toggle editor panel"
-			>
-				<span class="toggle-icon">{panelOpen ? '◀' : '▶'}</span>
-				<span class="toggle-text">{panelOpen ? 'Hide' : 'Edit'}</span>
-			</button>
+<div class="app">
+	<TopBar onHelp={() => help.open()} />
 
-			{#if panelOpen}
-				<div class="panel-content" style="width: {leftPanelWidth + 'px'}">
-					<div class="editor-wrapper">
-						<InstructionEditor />
-					</div>
-					<div class="sidebar-wrapper">
-						<ConfigSidebar />
-					</div>
-					<button
-						class="resizer-handle left"
-						onmousedown={startResizeLeft}
-						aria-label="Resize left panel"
-					></button>
-				</div>
-			{/if}
-		</div>
-
-		<!-- Pipeline visualization -->
-		<div class="center-panel">
-			<PipelineGrid
-				onInspect={handleInstructionSelect}
-				onInspectStage={handleStageSelect}
-				{highlightedRegisters}
-				{selectedTraceEntry}
-			/>
-		</div>
-
-		<!-- Collapsible right panel (Docs) -->
-		<div
-			class="right-panel"
-			class:open={docsOpen}
-			style="width: {docsOpen ? rightPanelWidth + 'px' : ''}"
-		>
-			<button
-				class="panel-toggle right"
-				onclick={() => (docsOpen = !docsOpen)}
-				aria-label="Toggle docs panel"
-			>
-				<span class="toggle-icon">{docsOpen ? '◀' : '▶'}</span>
-				<span class="toggle-text">{docsOpen ? 'Hide' : 'Docs'}</span>
-			</button>
-
-			{#if docsOpen}
-				<div class="panel-content" style="width: {rightPanelWidth + 'px'}">
-					<DocumentationPanel
-						bind:selectedOp={selectedInstruction}
-						bind:selectedStage
-						bind:highlightedRegisters
-						{selectedTraceEntry}
-						{selectedTraceIndex}
-						hazards={appState.result?.hazards ?? []}
-						instanceMap={appState.result?.instanceMap ?? new Map()}
+	<main>
+		<div class="work">
+			<EdgeStrip side="left" label="Editor" open={editorOpen} onclick={toggleEditor} />
+			{#if editorOpen}
+				<div class="editor" style="--width: {editorWidth}px">
+					<InstructionEditor onLeave={() => grid.focus()} />
+					<Resizer
+						edge="right"
+						label="Editor width"
+						{...EDITOR}
+						width={editorWidth}
+						onresize={(width) => (editorWidth = width)}
 					/>
 				</div>
-				<button
-					class="resizer-handle right"
-					onmousedown={startResizeRight}
-					aria-label="Resize right panel"
-				></button>
 			{/if}
+
+			<div class="pipeline">
+				<ConfigBar />
+				<Results />
+				<PipelineGrid bind:this={grid} />
+				<RegisterStrip />
+			</div>
 		</div>
-	</div>
+	</main>
 
 	<StatusBar />
 </div>
 
+<HelpDialog bind:this={help} />
+
 <style>
-	.app-container {
-		height: 100vh;
+	.app {
 		display: flex;
 		flex-direction: column;
-		background: var(--bg-primary);
+		height: 100vh;
+		height: 100dvh;
 	}
 
-	.app-container.dragging {
-		user-select: none;
-		cursor: col-resize;
-	}
-
-	.app-container.dragging .left-panel,
-	.app-container.dragging .right-panel {
-		transition: none;
-	}
-
-	.main-content {
-		flex: 1;
+	main {
+		position: relative;
 		display: flex;
+		flex: 1;
 		min-height: 0;
 	}
 
-	.left-panel {
+	.work {
 		display: flex;
-		flex-shrink: 0;
-		background: var(--bg-secondary);
-		border-right: 1px solid var(--border-color);
-		transition: width 0.3s ease;
-		position: relative;
+		flex: 1;
+		min-width: 0;
 	}
 
-	.right-panel {
-		display: flex;
-		flex-direction: row-reverse;
-		flex-shrink: 0;
-		background: var(--bg-secondary);
-		border-left: 1px solid var(--border-color);
-		transition: width 0.3s ease;
+	/* Gives up width before the grid gets too small to be useful */
+	.editor {
 		position: relative;
+		flex: 0 1 var(--width);
+		min-width: 13.75rem;
 	}
 
-	.panel-toggle {
+	.pipeline {
 		display: flex;
+		flex: 1 1 0;
 		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 0.5rem;
-		padding: 0.5rem;
-		background: transparent;
-		border: none;
-		color: var(--text-tertiary);
-		cursor: pointer;
-		writing-mode: vertical-rl;
-		text-orientation: mixed;
-		transition: all 0.15s ease;
-		align-self: stretch;
+		min-width: 22rem;
 	}
 
-	.panel-toggle:hover {
-		color: var(--text-primary);
-		background: var(--bg-tertiary);
-	}
+	@media (max-width: 900px) {
+		.work {
+			flex-direction: column;
+		}
 
-	.left-panel .panel-toggle {
-		border-right: 1px solid transparent;
-	}
+		.work :global(button.left) {
+			order: 1;
+		}
 
-	.right-panel .panel-toggle {
-		border-left: 1px solid transparent;
-	}
+		.editor {
+			flex: 0 0 32%;
+			min-height: 9rem;
+			border-bottom: 1px solid var(--border-color);
+		}
 
-	/* Rotate the right toggle text */
-	.panel-toggle.right {
-		transform: rotate(180deg);
-	}
+		.editor :global([role='separator']) {
+			display: none;
+		}
 
-	.toggle-icon {
-		font-size: 0.7rem;
-		writing-mode: horizontal-tb;
-	}
-
-	.toggle-text {
-		font-size: 0.7rem;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-	}
-
-	.panel-content {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		height: 100%;
-		overflow: hidden;
-		position: relative;
-	}
-
-	.resizer-handle {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		width: 4px;
-		cursor: col-resize;
-		z-index: 50;
-		transition: background-color 0.2s;
-		background: transparent;
-		border: none;
-		padding: 0;
-	}
-
-	.resizer-handle:hover,
-	.resizer-handle:active {
-		background-color: var(--accent-light);
-	}
-
-	.resizer-handle.left {
-		right: 0;
-	}
-
-	.resizer-handle.right {
-		left: 0;
-	}
-
-	.editor-wrapper {
-		flex: 1;
-		overflow: hidden;
-		border-bottom: 1px solid var(--border-color);
-	}
-
-	.sidebar-wrapper {
-		flex: 1;
-		overflow-y: auto;
-	}
-
-	.center-panel {
-		flex: 1;
-		overflow: hidden;
-		background-color: var(--bg-primary);
-		position: relative;
+		.pipeline {
+			order: 2;
+			min-width: 0;
+			min-height: 0;
+		}
 	}
 </style>

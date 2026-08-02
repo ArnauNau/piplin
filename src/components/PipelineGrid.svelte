@@ -1,417 +1,790 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { getAppState } from '$lib/stores.svelte';
-	import type { CycleEntry, ExecutionInstance } from '$lib/types';
+	import { getView, type Spot } from '$lib/view.svelte';
+	import { normalizeRegister } from '$lib/registers';
+	import type { Part } from '$lib/explain';
+	import {
+		CELL_HEIGHT,
+		CELL_WIDTH,
+		LABEL_HEIGHT,
+		cellAt,
+		cellTop,
+		cellsInView,
+		rowAt,
+		type Cell
+	} from '$lib/grid';
+	import SpotCard, { type Box } from './SpotCard.svelte';
 
-	const appState = getAppState();
+	const HEADER = 26;
+	const GAP = 2;
+	const CHARACTER = 7.3; // width of a letter in the instruction column
+	const OVERSCAN = 12; // cells drawn beyond each edge
+	const CHUNK = 8; // the drawn window moves in steps, so most scrolling redraws nothing
 
-	let {
-		onInspect,
-		onInspectStage,
-		highlightedRegisters,
-		selectedTraceEntry = null
-	}: {
-		onInspect: (entry: ExecutionInstance, index: number) => void;
-		onInspectStage?: (stage: string, cycle: number, entry: CycleEntry) => void;
-		highlightedRegisters: Map<string, string>;
-		selectedTraceEntry?: ExecutionInstance | null;
-	} = $props();
+	const app = getAppState();
+	const view = getView();
 
-	const stageColors: Record<string, string> = {
-		F: 'var(--stage-fetch)',
-		D: 'var(--stage-decode)',
-		E: 'var(--stage-execute)',
-		M: 'var(--stage-memory)',
-		W: 'var(--stage-writeback)',
-		stall: 'var(--stage-stall)',
-		bubble: 'var(--stage-bubble)'
-	};
+	let area: HTMLElement;
+	let scroller = $state<HTMLElement>();
+	let sheet = $state<HTMLElement>();
 
-	function formatCell(entry: CycleEntry): string {
-		if (entry.stage === 'stall') return '**';
-		if (entry.stage === 'bubble') return '';
-		if (entry.flushed) return '~~';
+	let width = $state(1100);
+	let height = $state(600);
+	let scrollLeft = $state(0);
+	let scrollTop = $state(0);
 
-		let text = entry.stage;
-		if (entry.cycleInStage && entry.totalCycles && entry.totalCycles > 1) {
-			text += `${entry.cycleInStage}`;
-		}
-		return text;
+	const grid = $derived(app.simulation?.grid ?? null);
+
+	const nameWidth = $derived.by(() => {
+		const longest = Math.max(12, ...(grid?.rows.map((row) => row.instr.raw.length) ?? []));
+		return Math.round(Math.min(longest * CHARACTER + 56, Math.max(120, width * 0.4), 320));
+	});
+
+	//#region WINDOW
+	const down = (n: number) => Math.floor(n / CHUNK) * CHUNK;
+	const firstCycle = $derived(Math.max(1, down(scrollLeft / CELL_WIDTH - OVERSCAN)));
+	const lastCycle = $derived(
+		Math.min(
+			grid?.cycles ?? 0,
+			down((scrollLeft + width - nameWidth) / CELL_WIDTH + OVERSCAN) + CHUNK
+		)
+	);
+	const firstPixel = $derived((down(scrollTop / CELL_HEIGHT) - CHUNK) * CELL_HEIGHT);
+	const lastPixel = $derived(
+		(down((scrollTop + height) / CELL_HEIGHT) + CHUNK * 2) * CELL_HEIGHT
+	);
+
+	const cells = $derived(
+		grid ? cellsInView(grid, firstCycle, lastCycle, firstPixel, lastPixel) : []
+	);
+	const rows = $derived(
+		grid?.rows.filter(
+			(row) => row.top <= lastPixel && row.top + row.lanes * CELL_HEIGHT >= firstPixel
+		) ?? []
+	);
+	const cycles = $derived(
+		Array.from({ length: Math.max(0, lastCycle - firstCycle + 1) }, (_, i) => firstCycle + i)
+	);
+	//#endregion
+
+	//#region HIGHLIGHTS
+	const xOf = (cycle: number) => (cycle - 1) * CELL_WIDTH;
+
+	const cursor = $derived.by(() => {
+		const { spot, cell } = view;
+		if (!grid || !spot || spot.row === null || spot.cycle === null) return null;
+		return { x: xOf(spot.cycle), y: cell ? cellTop(grid, cell) : grid.rows[spot.row].top };
+	});
+
+	const sources = $derived.by(() => {
+		const { result } = app.simulation ?? {};
+		if (!grid || !result || !view.explanation) return [];
+		return view.explanation.links.flatMap(({ from, kind }) => {
+			const row = result.instanceMap.get(from.exec)?.instruction.index;
+			const cell = row === undefined ? undefined : cellAt(grid, row, from.cycle, from.exec);
+			return cell
+				? [{ x: xOf(cell.cycle), y: cellTop(grid, cell), row: cell.row, kind }]
+				: [];
+		});
+	});
+
+	const lines = $derived.by(() => {
+		if (!cursor) return [];
+		const middle = (CELL_HEIGHT - GAP) / 2;
+		return sources.map((source) => {
+			const side = Math.sign(cursor.x - source.x); // 1 when the source is to the left
+			if (side === 0) {
+				// goes around the cells in between, not over them
+				const x = source.x + 25;
+				const [y1, y2] = [source.y + middle, cursor.y + middle];
+				const path = `M${x} ${y1} C${x + 12} ${y1} ${x + 12} ${y2} ${x} ${y2}`;
+				return { kind: source.kind, path };
+			}
+			// leaves by the side of one cell and comes in by the side of the other
+			const x1 = source.x + (side === 1 ? 24 : 4);
+			const x2 = cursor.x + (side === 1 ? 6 : 22);
+			const y1 = source.y + middle;
+			const y2 = cursor.y + middle;
+			const bend = side * Math.max(14, Math.abs(x2 - x1) / 2);
+			return {
+				kind: source.kind,
+				path: `M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`
+			};
+		});
+	});
+
+	const marked = $derived(new Set(view.explanation?.registers ?? []));
+	const activeRow = $derived(view.spot?.row ?? view.caretRow);
+
+	const band = $derived.by(() => {
+		const row = activeRow === null ? undefined : grid?.rows[activeRow];
+		return row && { top: row.top - GAP / 2, height: row.lanes * CELL_HEIGHT };
+	});
+
+	function pieces(raw: string): { text: string; marked: boolean }[] {
+		if (marked.size === 0) return [{ text: raw, marked: false }];
+		return raw.split(/(\$?\w+)/).map((text) => {
+			const reg = normalizeRegister(text);
+			return { text, marked: reg !== null && marked.has(reg) };
+		});
 	}
 
-	function truncateInstr(raw: string, maxLen: number = 20): string {
-		let clean = raw.split('#')[0].split('//')[0].trim();
-		if (clean.length > maxLen) {
-			clean = clean.substring(0, maxLen - 2) + '..';
+	const card = $derived.by(() => {
+		const { spot } = view;
+		if (!grid || !spot || spot.row === null) return null;
+		if (spot.cycle === null) {
+			const row = grid.rows[spot.row];
+			return {
+				left: 36,
+				top: HEADER + row.top - scrollTop,
+				width: nameWidth - 36,
+				height: CELL_HEIGHT
+			};
 		}
+		if (!cursor || !view.cell) return null;
+		const left = nameWidth + cursor.x - scrollLeft;
+		const top = HEADER + cursor.y - scrollTop;
+		const isVisible =
+			left > nameWidth - CELL_WIDTH &&
+			left < width &&
+			top > HEADER - CELL_HEIGHT &&
+			top < height;
+		return isVisible ? { left, top, width: CELL_WIDTH, height: CELL_HEIGHT - GAP } : null;
+	});
 
-		return clean;
+	/** Counts the cells under a box. The ones that explain the current cell must stay visible. */
+	function coveredBy(box: Box): number {
+		if (!grid) return 0;
+		const left = box.left - nameWidth + scrollLeft;
+		const top = box.top - HEADER + scrollTop;
+		const right = left + box.width;
+		const bottom = top + box.height;
+		const covers = (x: number, y: number) =>
+			x < right && x + CELL_WIDTH > left && y < bottom && y + CELL_HEIGHT > top;
+		return (
+			cells.filter((cell) => covers(xOf(cell.cycle), cellTop(grid, cell))).length +
+			sources.filter((source) => covers(source.x, source.y)).length * 1000
+		);
+	}
+	//#endregion
+
+	//#region POINTER
+	let pointer = { x: NaN, y: NaN };
+
+	function spotAt(x: number, y: number): Spot | null {
+		if (!grid || !sheet) return null;
+		const box = sheet.getBoundingClientRect();
+		const cycle = Math.floor((x - box.left) / CELL_WIDTH) + 1;
+		if (cycle < 1 || cycle > grid.cycles) return null;
+		const height = y - box.top;
+		const row = rowAt(grid, height);
+		if (!row) return { row: null, cycle };
+		const lane = Math.floor((height - row.top) / CELL_HEIGHT);
+		const cell = row.cells.get(cycle)?.find((c) => c.lane === lane);
+		return cell ? { row: row.index, cycle, exec: cell.exec } : { row: null, cycle };
 	}
 
-	function handleInstrClick(entry: ExecutionInstance, index: number) {
-		if (onInspect) {
-			onInspect(entry, index);
+	function onPointerMove(event: PointerEvent) {
+		if (event.pointerType === 'touch') return;
+		// Browsers repeat the last position after scrolling. That isn't the user pointing.
+		if (event.clientX === pointer.x && event.clientY === pointer.y) return;
+		pointer = { x: event.clientX, y: event.clientY };
+		view.hover(spotAt(event.clientX, event.clientY));
+	}
+
+	function onSheetClick(event: MouseEvent) {
+		const spot = spotAt(event.clientX, event.clientY);
+		const { pinned } = view;
+		const isSame =
+			pinned?.row === spot?.row &&
+			pinned?.cycle === spot?.cycle &&
+			pinned?.exec === spot?.exec;
+		if (isSame) view.clear();
+		else view.pin(spot);
+	}
+
+	function onNameClick(index: number) {
+		view.pin(view.pinned?.row === index ? null : { row: index, cycle: null });
+	}
+
+	// A plain mouse wheel moves sideways when there is nothing to scroll up or down
+	function onWheel(event: WheelEvent) {
+		if (!scroller || event.deltaX !== 0 || event.shiftKey || event.ctrlKey) return;
+		if (scroller.scrollHeight > scroller.clientHeight) return;
+		if (scroller.scrollWidth <= scroller.clientWidth) return;
+		event.preventDefault();
+		scroller.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 20 : 1);
+	}
+
+	$effect(() => {
+		const element = scroller;
+		if (!element) return;
+		// it is a new element, scrolled to the start, whenever the grid comes back from empty
+		scrollLeft = element.scrollLeft;
+		scrollTop = element.scrollTop;
+		element.addEventListener('wheel', onWheel, { passive: false });
+		return () => element.removeEventListener('wheel', onWheel);
+	});
+	//#endregion
+
+	//#region MOVING AROUND
+	/** Scrolls as little as possible to show a place, leaving some room around it. */
+	function reveal(cycle: number, row: number | null) {
+		if (!scroller || !grid) return;
+		const space = CELL_WIDTH * 2;
+		const x = xOf(cycle);
+		const visible = scroller.clientWidth - nameWidth;
+		if (x < scroller.scrollLeft + space) scroller.scrollLeft = x - space;
+		else if (x + CELL_WIDTH + space > scroller.scrollLeft + visible) {
+			scroller.scrollLeft = x + CELL_WIDTH + space - visible;
+		}
+		if (row === null) return;
+		const { top, lanes } = grid.rows[row];
+		const bottom = top + lanes * CELL_HEIGHT;
+		if (top - LABEL_HEIGHT < scroller.scrollTop) scroller.scrollTop = top - LABEL_HEIGHT;
+		else if (bottom + CELL_HEIGHT > scroller.scrollTop + scroller.clientHeight - HEADER) {
+			scroller.scrollTop = bottom + CELL_HEIGHT - scroller.clientHeight + HEADER;
 		}
 	}
 
-	function handleStageClick(entry: CycleEntry, cycleIdx: number) {
-		if (entry.stage === 'bubble') return;
-
-		if (onInspectStage) {
-			onInspectStage(entry.stage, cycleIdx + 1, entry);
-		}
+	function moveTo(spot: Spot) {
+		view.hover(null);
+		view.pin(spot);
+		focus();
+		if (spot.cycle !== null) reveal(spot.cycle, spot.row);
 	}
+
+	function moveCycle(to: (cycle: number) => number) {
+		if (!grid) return;
+		const { spot } = view;
+		const cycle = Math.min(grid.cycles, Math.max(1, to(spot?.cycle ?? 0)));
+		moveTo({ row: spot ? spot.row : 0, cycle, exec: spot?.exec ?? view.cell?.exec });
+	}
+
+	/** Goes to the next instruction up or down that is in the pipeline in the same cycle. */
+	function moveRow(by: 1 | -1) {
+		if (!grid) return;
+		const { spot } = view;
+		const cycle =
+			spot?.cycle ?? (spot && spot.row !== null ? grid.rows[spot.row].firstCycle : 1);
+		const column = grid.rows
+			.flatMap((row): Cell[] => row.cells.get(cycle) ?? [])
+			.sort((a, b) => cellTop(grid, a) - cellTop(grid, b));
+		const y = cursor?.y ?? (by === 1 ? -1 : Infinity);
+		const next =
+			by === 1
+				? column.find((cell) => cellTop(grid, cell) > y)
+				: column.findLast((cell) => cellTop(grid, cell) < y);
+		if (next) moveTo({ row: next.row, cycle, exec: next.exec });
+	}
+
+	function onKeydown(event: KeyboardEvent) {
+		if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+		const target = event.target as HTMLElement;
+		if (
+			target.closest(
+				'input, textarea, [contenteditable], [popover], dialog, [role="separator"]'
+			)
+		)
+			return;
+		if (!grid) return;
+		switch (event.key) {
+			case 'ArrowRight':
+				moveCycle((cycle) => cycle + 1);
+				break;
+			case 'ArrowLeft':
+				moveCycle((cycle) => cycle - 1);
+				break;
+			case 'ArrowDown':
+				moveRow(1);
+				break;
+			case 'ArrowUp':
+				moveRow(-1);
+				break;
+			case 'Home':
+				moveCycle(() => 1);
+				break;
+			case 'End':
+				moveCycle(() => grid.cycles);
+				break;
+			case 'Escape':
+				view.clear();
+				break;
+			default:
+				return;
+		}
+		event.preventDefault();
+	}
+
+	/** Gives the keyboard to the grid. */
+	export function focus() {
+		scroller?.focus({ preventScroll: true });
+	}
+
+	// Follows the instruction being written, unless some of it is in view already
+	$effect(() => {
+		const row = view.caretRow;
+		const current = grid;
+		if (row === null || !current) return;
+		untrack(() => {
+			const { firstCycle: start } = current.rows[row] ?? {};
+			if (!start || !scroller) return;
+			const from = Math.floor(scroller.scrollLeft / CELL_WIDTH) + 1;
+			const to = Math.floor(
+				(scroller.scrollLeft + scroller.clientWidth - nameWidth) / CELL_WIDTH
+			);
+			const isVisible = cellsInView(current, from, to, 0, Infinity).some(
+				(c) => c.row === row
+			);
+			reveal(isVisible ? Math.max(from + 2, Math.min(start, to - 2)) : start, row);
+		});
+	});
+
+	// Another program starts from the beginning
+	$effect(() => {
+		void app.programsOpened;
+		scroller?.scrollTo(0, 0);
+	});
+	//#endregion
+
+	const plain = (parts: Part[]) =>
+		parts.map((p) => (typeof p === 'string' ? p : 'reg' in p ? p.reg : p.code)).join('');
+
+	// What a screen reader says as the keyboard moves
+	const spoken = $derived.by(() => {
+		const { spot, cell, explanation, isPreview } = view;
+		if (isPreview || !spot || spot.cycle === null || !grid) return '';
+		if (!cell || !explanation) return `Cycle ${spot.cycle}`;
+		const what = explanation.lines.map(plain).join(' ');
+		return `Cycle ${spot.cycle}, ${grid.rows[cell.row].instr.raw}: ${explanation.stage}. ${what}`;
+	});
 </script>
 
-<div class="grid-container">
-	{#if appState.result && appState.result.trace.length > 0}
-		{@const trace = appState.result.trace}
-		{@const totalCycles = appState.result.totalCycles}
+<svelte:window onkeydown={onKeydown} />
 
-		<div class="grid-scroll">
-			<table class="pipeline-grid">
-				<thead>
-					<tr>
-						<th class="instr-header"></th>
-						{#each Array(totalCycles) as _, i}
-							<th class="cycle-header">{i + 1}</th>
-						{/each}
-					</tr>
-				</thead>
-				<tbody>
-					{#each appState.instructions as instr, instrIndex}
-						<!-- Label row -->
-						{#if instr.label}
-							<tr class="label-row">
-								<td class="instr-cell label-cell">
-									{instr.label}:
-								</td>
-								<td colspan={totalCycles} class="label-line"></td>
-							</tr>
-						{/if}
+<div
+	class="area"
+	bind:this={area}
+	bind:clientWidth={width}
+	bind:clientHeight={height}
+	role="presentation"
+	onpointerleave={() => view.hover(null)}
+>
+	{#if grid}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<div
+			class={['scroller', { stale: app.errors.length > 0 }]}
+			bind:this={scroller}
+			tabindex="0"
+			role="application"
+			aria-label="Pipeline. Use the arrow keys to move through cycles and instructions."
+			onscroll={(e) => {
+				scrollLeft = e.currentTarget.scrollLeft;
+				scrollTop = e.currentTarget.scrollTop;
+				// another cell has come under the pointer
+				if (view.isPreview && view.spot?.cycle) view.hover(spotAt(pointer.x, pointer.y));
+			}}
+		>
+			<div
+				class="layout"
+				style="grid-template-columns: {nameWidth}px {grid.cycles *
+					CELL_WIDTH}px; grid-template-rows: {HEADER}px {grid.height}px"
+			>
+				<div class="corner"></div>
 
-						<!-- Instruction row -->
-						<tr>
-							<td class="instr-cell">
-								<button
-									class="instr-btn"
-									class:selected={selectedTraceEntry?.instruction.index ===
-										instr.index}
-									title="View documentation for {instr.opcode}"
-									onclick={() => {
-										/* use first trace entry for this instruction if available for context */
-										const trace = appState.result?.trace;
-										if (trace) {
-											const traceIdx = trace.findIndex(
-												(t) => t.instruction.index === instr.index
-											);
-											if (traceIdx !== -1) {
-												handleInstrClick(trace[traceIdx], traceIdx);
-											}
-										}
-									}}
-								>
-									<span class="instr-num">
-										{instrIndex}
-									</span>
-									<span class="instr-text">
-										{#if highlightedRegisters.size > 0}
-											{@const tokens = truncateInstr(instr.raw ?? '').split(
-												/([,\s()]+)/
-											)}
-											{#each tokens as token}
-												{@const color = highlightedRegisters.get(token)}
-												{#if color}
-													<span
-														class="token-highlight"
-														style="background-color: {color}"
-													>
-														{token}
-													</span>
-												{:else}
-													{token}
-												{/if}
-											{/each}
-										{:else}
-											{truncateInstr(instr.raw ?? '')}
-										{/if}
-									</span>
-								</button>
-							</td>
-
-							{#each Array(totalCycles) as _, cycleIdx}
-								{@const activeEntries = trace.filter(
-									(t) =>
-										t.instruction.index === instr.index &&
-										t.timeline[cycleIdx] &&
-										t.timeline[cycleIdx].stage !== 'bubble'
-								)}
-
-								{#if activeEntries.length > 1}
-									<!-- Overlapping stages: show stacked mini-cells -->
-									<td class="stage-cell overlapping clickable">
-										<div class="overlap-container">
-											{#each activeEntries as activeEntry}
-												{@const cycleEntry = activeEntry.timeline[cycleIdx]}
-												<button
-													class="mini-stage"
-													class:flushed={cycleEntry.flushed}
-													style="background-color: {stageColors[
-														cycleEntry.stage
-													]}"
-													title="Iteration {activeEntry.iteration}"
-													onclick={() =>
-														handleStageClick(cycleEntry, cycleIdx)}
-												>
-													{formatCell(cycleEntry)}
-												</button>
-											{/each}
-										</div>
-									</td>
-								{:else}
-									{@const entry =
-										activeEntries.length > 0
-											? activeEntries[0].timeline[cycleIdx]
-											: { stage: 'bubble' as const }}
-									{@const traceEntry =
-										activeEntries.length > 0 ? activeEntries[0] : undefined}
-
-									<td
-										class="stage-cell"
-										class:stall={entry.stage === 'stall'}
-										class:bubble={entry.stage === 'bubble'}
-										class:flushed={entry.flushed}
-										class:has-forwarding={entry.forwardingFrom &&
-											entry.forwardingFrom.length > 0}
-										class:clickable={entry.stage !== 'bubble'}
-										style={entry.stage !== 'bubble'
-											? `--stage-color: ${stageColors[entry.stage]}`
-											: ''}
-										onclick={() => {
-											if (entry.stage !== 'bubble' && traceEntry) {
-												handleStageClick(entry, cycleIdx);
-											}
-										}}
-									>
-										{formatCell(entry)}
-									</td>
-								{/if}
-							{/each}
-						</tr>
+				<!-- The keyboard does the same through the arrow keys -->
+				<div
+					class="cycles"
+					role="presentation"
+					onpointermove={onPointerMove}
+					onclick={onSheetClick}
+				>
+					{#each cycles as cycle (cycle)}
+						<span
+							class={{ active: view.spot?.cycle === cycle }}
+							style="left: {xOf(cycle)}px">{cycle}</span
+						>
 					{/each}
-				</tbody>
-			</table>
+				</div>
+
+				<div class="names">
+					{#each rows as row (row.index)}
+						{#if row.instr.label}
+							<div class="label" style="top: {row.top - LABEL_HEIGHT}px">
+								{row.instr.label}:
+							</div>
+						{/if}
+						<button
+							tabindex="-1"
+							class={{ active: activeRow === row.index }}
+							style="top: {row.top}px; height: {row.lanes * CELL_HEIGHT}px"
+							onpointerenter={(e) =>
+								e.pointerType !== 'touch' &&
+								view.hover({ row: row.index, cycle: null })}
+							onclick={() => onNameClick(row.index)}
+						>
+							<span class="number">{row.instr.line}</span>
+							<span class="text"
+								>{#each pieces(row.instr.raw) as piece, i (i)}{#if piece.marked}<mark
+											>{piece.text}</mark
+										>{:else}{piece.text}{/if}{/each}</span
+							>
+						</button>
+					{/each}
+				</div>
+
+				<div
+					class="sheet"
+					bind:this={sheet}
+					role="presentation"
+					onpointermove={onPointerMove}
+					onclick={onSheetClick}
+				>
+					{#each rows as row (row.index)}
+						{#if row.instr.label}
+							<div class="divider" style="top: {row.top - LABEL_HEIGHT / 2}px"></div>
+						{/if}
+					{/each}
+					{#if band}
+						<div
+							class="band"
+							style="top: {band.top}px; height: {band.height}px; width: 100%"
+						></div>
+					{/if}
+					{#if view.spot && view.spot.cycle !== null}
+						<div
+							class="band"
+							style="left: {xOf(view.spot.cycle) -
+								GAP / 2}px; width: {CELL_WIDTH}px; height: 100%"
+						></div>
+					{/if}
+
+					{#each cells as cell (cell.exec * 4096 + cell.cycle)}
+						<div
+							class={['cell', cell.kind, { forwarded: cell.forwarded }]}
+							style="left: {xOf(cell.cycle)}px; top: {cellTop(grid, cell)}px"
+						>
+							{cell.text}
+						</div>
+					{/each}
+
+					{#each sources as source, i (i)}
+						<div
+							class="ring {source.kind}"
+							style="left: {source.x}px; top: {source.y}px"
+						></div>
+					{/each}
+					{#if cursor}
+						<div
+							class="ring cursor"
+							style="left: {cursor.x}px; top: {cursor.y}px"
+						></div>
+					{/if}
+					{#if lines.length > 0}
+						<svg class="lines" aria-hidden="true">
+							<defs>
+								<marker
+									id="arrow"
+									viewBox="0 0 8 8"
+									refX="6"
+									refY="4"
+									markerWidth="8"
+									markerHeight="8"
+									markerUnits="userSpaceOnUse"
+									orient="auto"
+								>
+									<path d="M0 0L8 4L0 8z" />
+								</marker>
+							</defs>
+							{#each lines as line, i (i)}
+								<path class="halo" d={line.path} />
+								<path
+									class={line.kind}
+									d={line.path}
+									marker-end={line.kind === 'forward' ? 'url(#arrow)' : undefined}
+								/>
+							{/each}
+						</svg>
+					{/if}
+				</div>
+			</div>
 		</div>
-	{:else if appState.parseErrors.length > 0}
-		<div class="empty-state">
-			<p>Fix parsing errors to see the pipeline</p>
-		</div>
+		{#if card}
+			<SpotCard
+				anchor={card}
+				underGrid={HEADER + grid.height - scrollTop}
+				{width}
+				{height}
+				cost={coveredBy}
+			/>
+		{/if}
 	{:else}
-		<div class="empty-state">
-			<p>Enter instructions to see the pipeline</p>
+		<div class="empty">
+			<p>
+				{app.errors.length > 0
+					? 'The pipeline appears here as soon as the program has no errors.'
+					: 'Write an instruction, or open an example, to see it go through the pipeline.'}
+			</p>
 		</div>
 	{/if}
+	<div class="visually-hidden" aria-live="polite">{spoken}</div>
 </div>
 
 <style>
-	.grid-container {
-		display: flex;
-		flex-direction: column;
-		height: 100%;
-		background: var(--bg-secondary);
+	.area {
+		position: relative;
+		flex: 1;
+		min-height: 0;
 		overflow: hidden;
 	}
 
-	.grid-scroll {
-		flex: 1;
+	.scroller {
+		-webkit-tap-highlight-color: transparent;
+		height: 100%;
 		overflow: auto;
-		padding: 0.75rem;
-	}
-
-	.pipeline-grid {
-		border-collapse: separate;
-		border-spacing: 2px;
+		overscroll-behavior: contain;
 		font-family: var(--font-mono);
-		font-size: 0.75rem;
+		transition: opacity 0.15s ease;
 	}
 
-	th,
-	td {
-		padding: 0.25rem 0.375rem;
+	/* Drawn over everything: the headers that stay in place would cover part of it */
+	.scroller:focus-visible {
+		outline: none;
+	}
+
+	.area:has(.scroller:focus-visible)::after {
+		position: absolute;
+		inset: 0;
+		z-index: 5;
+		pointer-events: none;
+		content: '';
+		border: 2px solid var(--accent-color);
+	}
+
+	/* Waits as long as the errors do: a half written line changes nothing on screen */
+	.scroller.stale {
+		opacity: 0.45;
+		transition: opacity 0.15s ease 0.6s;
+	}
+
+	.layout {
+		display: grid;
+		width: max-content;
+	}
+
+	.corner,
+	.cycles,
+	.names {
+		position: sticky;
+		background: var(--bg-secondary);
+	}
+
+	.corner {
+		top: 0;
+		left: 0;
+		z-index: 4;
+	}
+
+	.cycles {
+		top: 0;
+		z-index: 2;
+		cursor: pointer;
+	}
+
+	.cycles span {
+		position: absolute;
+		bottom: 4px;
+		width: 28px;
+		font-size: 0.6875rem;
 		text-align: center;
+		color: var(--text-tertiary);
+	}
+
+	.cycles span.active {
+		font-weight: 700;
+		color: var(--text-primary);
+	}
+
+	.names {
+		left: 0;
+		z-index: 3;
+		border-right: 1px solid var(--border-color);
+	}
+
+	.names button {
+		position: absolute;
+		left: 0;
+		display: flex;
+		gap: 0.5rem;
+		align-items: flex-start;
+		width: 100%;
+		padding: 0 0.5rem 0 0;
+		font-family: inherit;
+		font-size: 0.75rem;
+		line-height: 24px;
+		text-align: left;
+		color: var(--text-primary);
+		background: none;
+		border: none;
+	}
+
+	.names button.active {
+		background: var(--row-highlight);
+	}
+
+	.number {
+		flex-shrink: 0;
+		width: 1.75rem;
+		font-size: 0.6875rem;
+		text-align: right;
+		color: var(--text-tertiary);
+	}
+
+	.text {
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.instr-header {
-		text-align: left;
-		position: sticky;
-		left: 0;
-		background: var(--bg-secondary);
-		z-index: 2;
-		min-width: 140px;
-	}
-
-	.cycle-header {
-		color: var(--text-tertiary);
-		font-weight: normal;
-		font-size: 0.65rem;
-		min-width: 28px;
-	}
-
-	.instr-cell {
-		text-align: left;
-		position: sticky;
-		left: 0;
-		background: var(--bg-secondary);
-		z-index: 1;
-		padding: 0;
-	}
-
-	.label-cell {
-		color: var(--accent-light);
-		font-weight: bold;
-		font-size: 0.75rem;
-		padding: 0.5rem 0.25rem 0.1rem 0.5rem; /* Reduced bottom padding */
-	}
-
-	.label-line {
-		border-bottom: 1px dashed var(--border-color);
-		padding: 0;
-	}
-
-	.instr-btn {
-		display: flex;
-		align-items: center;
-		width: 100%;
-		height: 100%;
-		padding: 0.25rem 0.75rem 0.25rem 0;
-		background: none;
-		border: none;
-		cursor: pointer;
-		text-align: left;
-		transition: opacity 0.15s;
-	}
-
-	.instr-btn:hover {
-		opacity: 0.7;
-		background: var(--bg-tertiary);
-	}
-
-	.instr-num {
-		display: inline-block;
-		width: 28px;
-		color: var(--text-tertiary);
-		font-size: 0.65rem;
-	}
-
-	.instr-text {
+	mark {
+		padding: 1px 2px;
+		margin: 0 -2px;
+		font-weight: 700;
 		color: var(--text-primary);
-		font-size: 0.7rem;
-		font-family: var(--font-mono);
+		background: var(--selection);
+		border-radius: 2px;
 	}
 
-	.stage-cell {
-		background: var(--stage-color);
-		color: white;
+	.label {
+		position: absolute;
+		left: 0.75rem;
+		font-size: 0.75rem;
 		font-weight: 600;
-		font-size: 0.7rem;
-		min-width: 28px;
-		height: 22px;
-		cursor: default;
+		line-height: 24px;
+		color: var(--accent-light);
 	}
 
-	.stage-cell.clickable {
+	.sheet {
+		position: relative;
+		margin-left: 6px;
 		cursor: pointer;
 	}
 
-	.stage-cell:not(.bubble):not(.stall):hover {
-		opacity: 0.85;
+	.cycles {
+		margin-left: 6px;
 	}
 
-	.stage-cell.stall {
+	.divider {
+		position: absolute;
+		width: 100%;
+		border-top: 1px dashed var(--border-color);
+	}
+
+	.band {
+		position: absolute;
+		pointer-events: none;
+		background: var(--row-highlight);
+	}
+
+	.cell,
+	.ring {
+		position: absolute;
+		width: 28px;
+		height: 24px;
+	}
+
+	.cell {
+		font-size: 0.75rem;
+		font-weight: 600;
+		line-height: 24px;
+		text-align: center;
+		color: var(--stage-text);
+		contain: strict;
+	}
+
+	.F {
+		background: var(--stage-fetch);
+	}
+	.D {
+		background: var(--stage-decode);
+	}
+	.E {
+		background: var(--stage-execute);
+	}
+	.M {
+		background: var(--stage-memory);
+	}
+	.W {
+		background: var(--stage-writeback);
+	}
+
+	.stall {
+		color: var(--stage-stall-text);
 		background: var(--stage-stall);
+	}
+
+	.flush {
 		color: var(--text-secondary);
-	}
-
-	.stage-cell.bubble {
-		background: transparent;
-		color: var(--text-tertiary);
-	}
-
-	.stage-cell.flushed {
-		background: var(--stage-bubble);
-		color: var(--text-tertiary);
 		text-decoration: line-through;
+		background: var(--stage-bubble);
 	}
 
-	.stage-cell.has-forwarding {
+	.forwarded {
 		box-shadow: inset 0 0 0 2px var(--forwarding-indicator);
 	}
 
-	.empty-state {
-		flex: 1;
+	.ring {
+		pointer-events: none;
+		outline: 2px solid var(--text-primary);
+		outline-offset: 0;
+	}
+
+	.ring.forward {
+		outline-color: var(--forwarding-indicator);
+	}
+
+	.ring.wait {
+		outline-style: dashed;
+	}
+
+	.lines {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+		pointer-events: none;
+		fill: none;
+		stroke-width: 2;
+	}
+
+	.lines .halo {
+		stroke: var(--bg-secondary);
+		stroke-width: 5;
+	}
+
+	.lines .forward {
+		stroke: var(--forwarding-indicator);
+	}
+
+	.lines .wait {
+		stroke: var(--text-primary);
+		stroke-dasharray: 4 3;
+	}
+
+	marker path {
+		fill: var(--forwarding-indicator);
+	}
+
+	.empty {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		color: var(--text-tertiary);
-		font-size: 0.8rem;
-	}
-
-	.grid-scroll::-webkit-scrollbar {
-		width: 6px;
-		height: 6px;
-	}
-
-	.grid-scroll::-webkit-scrollbar-track {
-		background: transparent;
-	}
-
-	.grid-scroll::-webkit-scrollbar-thumb {
-		background: var(--border-color);
-		border-radius: 3px;
-	}
-
-	.token-highlight {
-		border-radius: 2px;
-		padding: 0 1px;
-		color: var(--text-primary);
-		font-weight: bold;
-	}
-
-	/* Overlapping stages styles */
-	.stage-cell.overlapping {
-		padding: 1px;
-		background: var(--bg-tertiary);
-	}
-
-	.overlap-container {
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
 		height: 100%;
-		justify-content: center;
-	}
-
-	.mini-stage {
-		display: block;
-		width: 100%;
-		padding: 1px 3px;
-		border: none;
-		border-radius: 2px;
-		font-size: 0.55rem;
-		font-weight: 600;
-		font-family: var(--font-mono);
-		color: white;
+		padding: 1rem;
+		font-size: 0.875rem;
 		text-align: center;
-		cursor: pointer;
-		line-height: 1.2;
-	}
-
-	.mini-stage:hover {
-		opacity: 0.85;
-	}
-
-	.mini-stage.flushed {
-		opacity: 0.5;
-		text-decoration: line-through;
+		color: var(--text-secondary);
 	}
 </style>

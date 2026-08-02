@@ -1,95 +1,120 @@
-import { type Config, type SimulationResult, defaultConfig } from './types';
+import type { Config, Instruction, ParseError, SimulationResult } from './types';
+import { defaultConfig } from './types';
 import { parseProgram } from './parser';
 import { simulatePipeline } from './simulator/pipeline';
-import { DEFAULT_CODE, EXAMPLES } from './examples';
+import { buildGrid, type GridModel } from './grid';
+import { DEFAULT_CODE } from './examples';
 
-// Reactive state using Svelte 5 runes
-export function createAppState() {
+/** Everything on screen that follows from one valid program. Always replaced as a whole. */
+export interface Simulation {
+	instructions: Instruction[];
+	registerNames: Map<string, string>;
+	result: SimulationResult;
+	grid: GridModel;
+}
+
+function createAppState() {
 	let code = $state(DEFAULT_CODE);
-	let config = $state<Config>(defaultConfig());
-	let result = $state<SimulationResult | null>(null);
-	let parseErrors = $state<Array<{ line: number; message: string }>>([]);
-	let instructions = $state<import('./types').Instruction[]>([]);
+	// Raw state: these are replaced, never changed in place. Making thousands of cells
+	// deeply reactive is what used to freeze the page.
+	let config = $state.raw<Config>(defaultConfig());
+	let errors = $state.raw<ParseError[]>([]);
+	let simulation = $state.raw<Simulation | null>(null);
 
-	//run simulation when code or config changes
-	const simulate = () => {
+	// Cycles before the last changed setting, to show what the change did
+	let cyclesBefore = $state.raw<number | null>(null);
+	let lastSetting: string | null = null;
+
+	let programsOpened = $state(0);
+
+	let simulatedProgram = '';
+	let simulatedConfig: Config | null = null;
+
+	function simulate() {
 		const parsed = parseProgram(code);
-		parseErrors = parsed.errors;
-		instructions = parsed.instructions;
+		errors = parsed.errors;
 
-		if (parsed.errors.length === 0 && parsed.instructions.length > 0) {
-			result = simulatePipeline(parsed.instructions, parsed.labels, config);
-		} else {
-			result = null;
+		// The last valid grid stays on screen while a line is half written
+		if (parsed.errors.length > 0) return;
+
+		const { instructions, labels, registerNames } = parsed;
+		if (instructions.length === 0) {
+			simulation = null;
+			simulatedProgram = '';
+			return;
 		}
-	};
 
-	//run initial simulation
+		// Comments and blank lines move the instructions but don't change what they do
+		const program = JSON.stringify(instructions.map((instr) => ({ ...instr, line: 0 })));
+		if (simulation && program === simulatedProgram && config === simulatedConfig) {
+			simulation = { ...simulation, instructions, registerNames };
+			return;
+		}
+		simulatedProgram = program;
+		simulatedConfig = config;
+
+		const result = simulatePipeline(instructions, labels, config);
+		simulation = { instructions, registerNames, result, grid: buildGrid(instructions, result) };
+	}
+
+	function forgetComparison() {
+		cyclesBefore = null;
+		lastSetting = null;
+	}
+
 	simulate();
 
 	return {
 		get code() {
 			return code;
 		},
-		set code(v: string) {
-			code = v;
+		set code(value: string) {
+			if (value === code) return;
+			code = value;
+			forgetComparison();
 			simulate();
 		},
 
 		get config() {
 			return config;
 		},
-		set config(v: Config) {
-			config = v;
-			simulate();
+		get errors() {
+			return errors;
 		},
-
-		get result() {
-			return result;
+		get simulation() {
+			return simulation;
 		},
-		get parseErrors() {
-			return parseErrors;
+		get cyclesBefore() {
+			return cyclesBefore;
 		},
-		get instructions() {
-			return instructions;
+		/** Goes up whenever a whole program replaces another. */
+		get programsOpened() {
+			return programsOpened;
 		},
-
-		updateConfig(updates: Partial<Config>) {
+		/** Changes one setting. Several changes in a row to the same one count as one. */
+		updateConfig(setting: string, updates: Partial<Config>) {
+			if (setting !== lastSetting) {
+				lastSetting = setting;
+				cyclesBefore = simulation?.result.totalCycles ?? null;
+			}
 			config = { ...config, ...updates };
 			simulate();
 		},
 
-		updateLatency(key: keyof Config['latencies'], value: number) {
-			config = {
-				...config,
-				latencies: { ...config.latencies, [key]: value }
-			};
-			simulate();
+		resetConfig() {
+			this.updateConfig('reset', defaultConfig());
 		},
 
-		setRegister(reg: string, value: number) {
-			const newRegs = { ...config.initialRegisters };
-			newRegs[reg] = value;
-			config = { ...config, initialRegisters: newRegs };
-			simulate();
-		},
-
-		loadExample(id: string) {
-			const example = EXAMPLES.find((example) => example.id === id);
-			if (example) {
-				code = example.code;
-				simulate();
-			}
+		loadExample(exampleCode: string) {
+			if (exampleCode === code) return;
+			programsOpened++;
+			this.code = exampleCode;
 		}
 	};
 }
 
-// Create singleton instance
-let appState: ReturnType<typeof createAppState> | null = null;
+const appState = createAppState();
 
 export function getAppState() {
-	if (!appState) {
-		appState = createAppState();
-	}
 	return appState;
 }

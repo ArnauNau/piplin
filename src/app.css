@@ -1,35 +1,48 @@
-/* CSS Variables - Minimal Dark Theme */
+/* Dark theme */
 :root {
+	color-scheme: dark light;
+
 	/* Background colors - neutral grays */
 	--bg-primary: #0d0d0d;
 	--bg-secondary: #161616;
 	--bg-tertiary: #1f1f1f;
 
-	/* Text colors */
-	--text-primary: #e5e5e5;
-	--text-secondary: #888888;
-	--text-tertiary: #555555;
+	/* Text colors. All of them are readable (4.5:1) on every background above */
+	--text-primary: #e8e8e8;
+	--text-secondary: #a8a8a8;
+	--text-tertiary: #8c8c8c;
 
-	/* Border */
+	/* Borders */
 	--border-color: #2a2a2a;
+	--border-strong: #444444;
 
-	/* Accent - subtle blue */
+	/* Accent - for interactive things only */
 	--accent-color: #4a9eff;
 	--accent-hover: #6bb3ff;
 	--accent-light: #8cc5ff;
+	--accent-fill: #2a72d4; /* behind white text */
+	--selection: #274a75;
+	--row-highlight: rgba(140, 197, 255, 0.09);
 
 	/* Stage colors for the pipeline */
 	--stage-fetch: #3498db;
 	--stage-decode: #2ecc71;
 	--stage-execute: #e67e22;
-	--stage-memory: #9b59b6;
-	--stage-writeback: #e74c3c;
-	--stage-stall: #4a4a4a;
-	--stage-bubble: #2a2a2a;
+	--stage-memory: #a96bc4;
+	--stage-writeback: #ec5a4a;
+	--stage-text: #0a0c0e;
+	--stage-stall: #3a3a3a;
+	--stage-stall-text: #c4c4c4;
+	--stage-bubble: #222222;
 	--forwarding-indicator: #fff200;
+
+	/* Better and worse, for comparisons */
+	--better: #4fd58a;
+	--worse: #ffa94d;
 
 	/* Error colors */
 	--error-color: #ff6b6b;
+	--error-text: #ff9a9a;
 	--error-bg: rgba(255, 107, 107, 0.1);
 	--error-border: rgba(255, 107, 107, 0.3);
 
@@ -37,22 +50,31 @@
 	--font-mono: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', 'Consolas', monospace;
 }
 
-/* Light theme option */
+/* Light theme */
 @media (prefers-color-scheme: light) {
 	:root {
 		--bg-primary: #fafafa;
 		--bg-secondary: #f0f0f0;
 		--bg-tertiary: #e5e5e5;
 		--text-primary: #1a1a1a;
-		--text-secondary: #666666;
-		--text-tertiary: #999999;
+		--text-secondary: #4d4d4d;
+		--text-tertiary: #636363;
 		--border-color: #d0d0d0;
+		--border-strong: #a8a8a8;
 		--accent-color: #0066cc;
 		--accent-hover: #0077ee;
-		--stage-stall: #bdc3c7;
-		--stage-bubble: #ecf0f1;
-		--error-bg: rgba(255, 107, 107, 0.05);
-		--accent-light: #3388dd;
+		--accent-light: #0a5cad;
+		--accent-fill: #0066cc;
+		--selection: #b9d6f5;
+		--row-highlight: rgba(0, 102, 204, 0.09);
+		--stage-stall: #c3c9cd;
+		--stage-stall-text: #33383c;
+		--stage-bubble: #e2e5e7;
+		--forwarding-indicator: #14181b;
+		--better: #0b7a3e;
+		--worse: #a04a00;
+		--error-text: #b32020;
+		--error-bg: rgba(220, 60, 60, 0.08);
 	}
 }
 
@@ -75,9 +97,9 @@ html {
 body {
 	margin: 0;
 	padding: 0;
-	background: var(--bg-primary);
+	background: var(--bg-secondary);
 	color: var(--text-primary);
-	min-height: 100vh;
+	overflow: hidden;
 }
 
 /* Typography */
@@ -112,17 +134,8 @@ button {
 }
 
 /* Form elements */
-input,
-select,
-textarea {
+input {
 	font-family: inherit;
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-	outline: none;
-	border-color: var(--accent-color);
 }
 
 /* Code */
@@ -133,8 +146,12 @@ pre {
 
 /* Scrollbar */
 ::-webkit-scrollbar {
-	width: 6px;
-	height: 6px;
+	width: 10px;
+	height: 10px;
+}
+
+::-webkit-scrollbar-corner {
+	background: transparent;
 }
 
 ::-webkit-scrollbar-track {
@@ -142,27 +159,79 @@ pre {
 }
 
 ::-webkit-scrollbar-thumb {
-	background: var(--border-color);
-	border-radius: 3px;
+	background: var(--border-strong);
+	background-clip: padding-box;
+	border: 2px solid transparent;
+	border-radius: 5px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-	background: var(--text-tertiary);
+	background-color: var(--text-tertiary);
 }
 
 /* Selection */
 ::selection {
-	background: var(--accent-color);
-	color: white;
+	background: var(--selection);
 }
 
 /* Focus visible */
 :focus-visible {
-	outline: 1px solid var(--accent-color);
+	outline: 2px solid var(--accent-color);
 	outline-offset: 1px;
 }
 
-/* Utility classes */
-.mono {
-	font-family: var(--font-mono);
+/* Short explanations of controls, on hover and on keyboard focus */
+[data-tip] {
+	position: relative;
+}
+
+[data-tip]:hover::after,
+[data-tip]:has(:focus-visible)::after {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 20;
+	width: max-content;
+	max-width: 16rem;
+	padding: 0.375rem 0.5rem;
+	content: attr(data-tip);
+	font-size: 0.75rem;
+	font-weight: 400;
+	line-height: 1.4;
+	color: var(--text-primary);
+	white-space: normal;
+	pointer-events: none;
+	background: var(--bg-tertiary);
+	border: 1px solid var(--border-strong);
+	border-radius: 4px;
+	animation: tip 0.1s 0.5s both;
+}
+
+@keyframes tip {
+	from {
+		visibility: hidden;
+	}
+}
+
+@media (hover: none) {
+	[data-tip]:hover::after {
+		content: none;
+	}
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		transition: none !important;
+	}
 }
