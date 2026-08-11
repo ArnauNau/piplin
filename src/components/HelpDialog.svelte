@@ -13,7 +13,9 @@
 		[['←', '→'], 'Previous or next cycle'],
 		[['↑', '↓'], 'Previous or next instruction in the same cycle'],
 		[['Home', 'End'], 'First or last cycle'],
-		[['Esc'], 'Leave the editor for the grid, or clear the selection']
+		[['Enter'], 'Edit the selected instruction'],
+		[['Esc'], 'Leave the editor for the grid, or clear the selection'],
+		[['Tab'], 'In the editor: accept the suggestion, or indent']
 	];
 </script>
 

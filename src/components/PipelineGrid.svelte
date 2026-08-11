@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { getAppState } from '$lib/stores.svelte';
 	import { getView, type Spot } from '$lib/view.svelte';
+	import { goToLine } from '$lib/editor-bridge';
 	import { normalizeRegister } from '$lib/registers';
 	import type { Part } from '$lib/explain';
 	import {
@@ -171,6 +172,7 @@
 
 	//#region POINTER
 	let pointer = { x: NaN, y: NaN };
+	let isTouch = false; // not every browser says so in the click itself
 
 	function spotAt(x: number, y: number): Spot | null {
 		if (!grid || !sheet) return null;
@@ -205,6 +207,8 @@
 	}
 
 	function onNameClick(index: number) {
+		const instr = app.simulation?.instructions[index];
+		if (!isTouch && instr && app.errors.length === 0 && goToLine(instr.line)) return;
 		view.pin(view.pinned?.row === index ? null : { row: index, cycle: null });
 	}
 
@@ -282,11 +286,7 @@
 	function onKeydown(event: KeyboardEvent) {
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
 		const target = event.target as HTMLElement;
-		if (
-			target.closest(
-				'input, textarea, [contenteditable], [popover], dialog, [role="separator"]'
-			)
-		)
+		if (target.closest('input, [contenteditable], [popover], dialog, [role="separator"]'))
 			return;
 		if (!grid) return;
 		switch (event.key) {
@@ -311,6 +311,13 @@
 			case 'Escape':
 				view.clear();
 				break;
+			case 'Enter': {
+				const row = view.spot?.row;
+				const line =
+					row === null || row === undefined ? undefined : grid.rows[row].instr.line;
+				if (target.closest('button, a') || !line || !goToLine(line)) return;
+				break;
+			}
 			default:
 				return;
 		}
@@ -369,6 +376,7 @@
 	bind:clientWidth={width}
 	bind:clientHeight={height}
 	role="presentation"
+	onpointerdown={(e) => (isTouch = e.pointerType === 'touch')}
 	onpointerleave={() => view.hover(null)}
 >
 	{#if grid}

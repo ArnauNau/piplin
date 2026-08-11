@@ -40,6 +40,7 @@ The settings are above the grid:
 
 - **Language**: TypeScript
 - **Framework**: Svelte
+- **Editor**: CodeMirror
 - **Tooling**: Vite, Prettier, ESLint.
 - **Package Manager / Test Runner**: [Bun](https://bun.sh)
 
