@@ -102,6 +102,11 @@ body {
 	overflow: hidden;
 }
 
+/* Set by app.html while a saved or shared program is about to replace the default one */
+.restoring main {
+	visibility: hidden;
+}
+
 /* Typography */
 h1,
 h2,

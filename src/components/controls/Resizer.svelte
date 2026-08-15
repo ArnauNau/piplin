@@ -17,7 +17,7 @@
 		max: number;
 		usual: number; // width it goes back to with a double click
 		onresize: (width: number) => void;
-		ondone?: () => void;
+		ondone: () => void;
 	} = $props();
 
 	let resizing = $state(false);
@@ -39,14 +39,14 @@
 	function stop() {
 		if (!resizing) return;
 		resizing = false;
-		ondone?.();
+		ondone();
 	}
 
 	function onkeydown(event: KeyboardEvent) {
 		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
 		event.preventDefault();
 		set(width + ((event.key === 'ArrowRight') === (edge === 'right') ? 20 : -20));
-		ondone?.();
+		ondone();
 	}
 </script>
 
@@ -67,7 +67,7 @@
 	onpointercancel={stop}
 	ondblclick={() => {
 		set(usual);
-		ondone?.();
+		ondone();
 	}}
 	{onkeydown}
 ></div>

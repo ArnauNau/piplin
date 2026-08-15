@@ -4,6 +4,19 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
+		<script>
+			// The page is built with the default program and panels. If others are about to take
+			// their place, wait for that instead of showing the wrong ones for a moment.
+			try {
+				if (
+					location.hash.startsWith('#p=') ||
+					localStorage.getItem('piplin') ||
+					localStorage.getItem('piplin:layout')
+				) {
+					document.documentElement.classList.add('restoring');
+				}
+			} catch {}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

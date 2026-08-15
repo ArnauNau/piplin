@@ -10,6 +10,8 @@ Piplin shows how a MIPS program moves through a five-stage pipeline, cycle by cy
 - **Explains itself**: point at any cell to see what happens there, with real values, and why it waits: "Waits for `$1`, which `LW` has ready after cycle 5".
 - **Registers and memory at every cycle**: step through with the arrow keys and watch them change.
 - **Configurable**: latencies, EX→EX and MEM→EX forwarding, branch prediction and register file timing. It tells you what each change did to the total.
+- **Never loses your work**: it is saved as you type, and even opening an example can be undone.
+- **Shareable**: one click copies a link with the program and its settings.
 
 ## Supported Instructions
 

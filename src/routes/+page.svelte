@@ -1,4 +1,10 @@
 <script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import { replaceState } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { getAppState } from '$lib/stores.svelte';
+	import { fromHash, toHash } from '$lib/share';
+	import { storage } from '$lib/storage';
 	import TopBar from '../components/TopBar.svelte';
 	import InstructionEditor from '../components/InstructionEditor.svelte';
 	import ConfigBar from '../components/ConfigBar.svelte';
@@ -12,16 +18,59 @@
 
 	const EDITOR = { usual: 340, min: 220, max: 720 };
 
+	const app = getAppState();
+
 	let grid: PipelineGrid;
 	let help: HelpDialog;
 
 	let editorOpen = $state(true);
 	let editorWidth = $state(EDITOR.usual);
 
+	const saveLayout = () => storage.saveLayout({ editorOpen, editorWidth });
+
+	function loadLayout() {
+		const saved = storage.loadLayout();
+		const width = (value: unknown, { usual, min, max }: typeof EDITOR) =>
+			typeof value === 'number' && value >= min && value <= max ? value : usual;
+		editorOpen = saved?.editorOpen !== false;
+		editorWidth = width(saved?.editorWidth, EDITOR);
+	}
+
+	onMount(() => {
+		loadLayout();
+		app.restore();
+		openLink();
+		app.onEdit(() => {
+			// The link no longer describes what is on the page
+			if (location.hash) replaceState(resolve('/'), {});
+		});
+		tick().then(() => document.documentElement.classList.remove('restoring'));
+	});
+
+	function openLink() {
+		const shared = fromHash(location.hash);
+		if (shared) app.openShared(shared);
+	}
+
+	async function share(): Promise<boolean> {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- it is resolved, with a hash after it
+		replaceState(resolve('/') + toHash({ code: app.code, config: app.config }), {});
+		try {
+			await navigator.clipboard.writeText(location.href);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
 	function toggleEditor() {
 		editorOpen = !editorOpen;
+		saveLayout();
 	}
 </script>
+
+<svelte:window onhashchange={openLink} onpagehide={() => app.flush()} />
+<svelte:document onvisibilitychange={() => document.hidden && app.flush()} />
 
 <svelte:head>
 	<title>Piplin: MIPS pipeline visualizer</title>
@@ -32,7 +81,15 @@
 </svelte:head>
 
 <div class="app">
-	<TopBar onHelp={() => help.open()} />
+	<TopBar onShare={share} onHelp={() => help.open()} />
+
+	{#if app.sharedNotice}
+		<div class="notice" role="status">
+			<span>You're viewing a shared program. Yours is still saved.</span>
+			<button onclick={() => app.restorePrevious()}>Back to mine</button>
+			<button onclick={() => app.dismissSharedNotice()}>Hide</button>
+		</div>
+	{/if}
 
 	<main>
 		<div class="work">
@@ -46,6 +103,7 @@
 						{...EDITOR}
 						width={editorWidth}
 						onresize={(width) => (editorWidth = width)}
+						ondone={saveLayout}
 					/>
 				</div>
 			{/if}
@@ -97,6 +155,29 @@
 		flex: 1 1 0;
 		flex-direction: column;
 		min-width: 22rem;
+	}
+
+	.notice {
+		display: flex;
+		flex-shrink: 0;
+		gap: 0.75rem;
+		align-items: center;
+		padding: 0.375rem 0.75rem;
+		font-size: 0.8125rem;
+		background: var(--row-highlight);
+		border-bottom: 1px solid var(--border-color);
+	}
+
+	.notice button {
+		padding: 0.125rem 0.25rem;
+		font-size: 0.8125rem;
+		color: var(--accent-light);
+		background: none;
+		border: none;
+	}
+
+	.notice button:hover {
+		text-decoration: underline;
 	}
 
 	@media (max-width: 900px) {

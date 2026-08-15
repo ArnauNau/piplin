@@ -1,15 +1,34 @@
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
 	import { EXAMPLES } from '$lib/examples';
+	import { commentStart } from '$lib/parser';
 	import Popover from './controls/Popover.svelte';
 
 	let {
+		onShare,
 		onHelp
 	}: {
+		onShare: () => Promise<boolean>; // whether the link could be copied
 		onHelp: () => void;
 	} = $props();
 
 	const app = getAppState();
+
+	let shareText = $state('Share');
+	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	async function share() {
+		shareText = (await onShare()) ? 'Link copied' : 'Copy it from the address bar';
+		clearTimeout(timer);
+		timer = setTimeout(() => (shareText = 'Share'), 2000);
+	}
+
+	const previousStart = $derived(
+		app.previous?.code
+			.split('\n')
+			.map((line) => line.slice(0, commentStart(line)).trim())
+			.find((line) => line !== '') ?? ''
+	);
 </script>
 
 <header>
@@ -25,6 +44,19 @@
 	<Popover label="Examples">
 		{#snippet children(close)}
 			<ul>
+				{#if app.previous}
+					<li class="own">
+						<button
+							onclick={() => {
+								app.restorePrevious();
+								close();
+							}}
+						>
+							<b>Your previous program</b>
+							<span><code>{previousStart}</code></span>
+						</button>
+					</li>
+				{/if}
 				{#each EXAMPLES as example (example.id)}
 					<li>
 						<button
@@ -44,6 +76,7 @@
 	</Popover>
 
 	<div class="right">
+		<button onclick={share} aria-live="polite">{shareText}</button>
 		<button onclick={onHelp}>Help</button>
 	</div>
 </header>
@@ -128,6 +161,12 @@
 
 	li button[aria-current='true'] {
 		box-shadow: inset 2px 0 0 var(--accent-color);
+	}
+
+	.own {
+		padding-bottom: 0.25rem;
+		margin-bottom: 0.25rem;
+		border-bottom: 1px solid var(--border-color);
 	}
 
 	@media (pointer: coarse) {

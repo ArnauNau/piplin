@@ -117,3 +117,7 @@ BNE $4, $0, next`
 ];
 
 export const DEFAULT_CODE = EXAMPLES[0].code;
+
+export function isExample(code: string): boolean {
+	return EXAMPLES.some((example) => example.code === code);
+}
