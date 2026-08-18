@@ -11,7 +11,7 @@ Piplin shows how a MIPS program moves through a five-stage pipeline, cycle by cy
 - **Registers and memory at every cycle**: step through with the arrow keys and watch them change.
 - **Configurable**: latencies, EX→EX and MEM→EX forwarding, branch prediction and register file timing. It tells you what each change did to the total.
 - **Never loses your work**: it is saved as you type, and even opening an example can be undone.
-- **Shareable**: one click copies a link with the program and its settings.
+- **Shareable**: one click copies a link with the program and its settings. Links open on phones too.
 
 ## Supported Instructions
 

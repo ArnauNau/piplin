@@ -97,6 +97,13 @@
 		text-decoration: underline;
 	}
 
+	/* On phones the settings can only be read */
+	@media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
+		button {
+			display: none;
+		}
+	}
+
 	.results {
 		display: flex;
 		gap: 1.25rem;

@@ -1,4 +1,4 @@
-// Everything that needs CodeMirror. Loaded after the page is on screen.
+// Everything that needs CodeMirror. Loaded after the page is on screen, and never on phones.
 import { EditorState, Transaction } from '@codemirror/state';
 import {
 	EditorView,

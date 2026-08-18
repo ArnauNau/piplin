@@ -105,6 +105,13 @@
 		color: var(--text-primary);
 	}
 
+	/* A phone on its side has no height to spare */
+	@media (max-height: 480px) and (pointer: coarse) {
+		footer {
+			display: none;
+		}
+	}
+
 	.version {
 		margin-left: 0.5rem;
 		color: var(--text-tertiary);

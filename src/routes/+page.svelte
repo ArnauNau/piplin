@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAppState } from '$lib/stores.svelte';
@@ -8,6 +9,7 @@
 	import TopBar from '../components/TopBar.svelte';
 	import InstructionEditor from '../components/InstructionEditor.svelte';
 	import ConfigBar from '../components/ConfigBar.svelte';
+	import ConfigSummary from '../components/ConfigSummary.svelte';
 	import Results from '../components/Results.svelte';
 	import PipelineGrid from '../components/PipelineGrid.svelte';
 	import RegisterStrip from '../components/RegisterStrip.svelte';
@@ -19,6 +21,10 @@
 	const EDITOR = { usual: 340, min: 220, max: 720 };
 
 	const app = getAppState();
+
+	// Phones are for looking at programs, so the editor isn't even loaded there.
+	// The same condition is in the styles of this page.
+	const phone = new MediaQuery('(max-width: 600px), (max-height: 480px) and (pointer: coarse)');
 
 	let grid: PipelineGrid;
 	let help: HelpDialog;
@@ -93,23 +99,29 @@
 
 	<main>
 		<div class="work">
-			<EdgeStrip side="left" label="Editor" open={editorOpen} onclick={toggleEditor} />
-			{#if editorOpen}
-				<div class="editor" style="--width: {editorWidth}px">
-					<InstructionEditor onLeave={() => grid.focus()} />
-					<Resizer
-						edge="right"
-						label="Editor width"
-						{...EDITOR}
-						width={editorWidth}
-						onresize={(width) => (editorWidth = width)}
-						ondone={saveLayout}
-					/>
-				</div>
+			{#if !phone.current}
+				<EdgeStrip side="left" label="Editor" open={editorOpen} onclick={toggleEditor} />
+				{#if editorOpen}
+					<div class="editor" style="--width: {editorWidth}px">
+						<InstructionEditor onLeave={() => grid.focus()} />
+						<Resizer
+							edge="right"
+							label="Editor width"
+							{...EDITOR}
+							width={editorWidth}
+							onresize={(width) => (editorWidth = width)}
+							ondone={saveLayout}
+						/>
+					</div>
+				{/if}
 			{/if}
 
 			<div class="pipeline">
-				<ConfigBar />
+				{#if phone.current}
+					<ConfigSummary />
+				{:else}
+					<ConfigBar />
+				{/if}
 				<Results />
 				<PipelineGrid bind:this={grid} />
 				<RegisterStrip />
@@ -203,6 +215,14 @@
 			order: 2;
 			min-width: 0;
 			min-height: 0;
+		}
+	}
+
+	/* Phones. Hidden here too because the page arrives before the script that removes them */
+	@media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
+		.editor,
+		main :global(button.left) {
+			display: none;
 		}
 	}
 </style>
