@@ -1,3 +1,5 @@
+import type { StageName } from './types';
+
 export interface OperandDoc {
 	name: string;
 	desc: string;
@@ -5,7 +7,7 @@ export interface OperandDoc {
 
 export interface InstructionDoc {
 	name: string;
-	type: string;
+	type: 'R' | 'I' | null; // how MIPS encodes it
 	format: string;
 	description: string;
 	operation?: string;
@@ -213,7 +215,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	},
 	SW: {
 		name: 'SW',
-		type: 'S',
+		type: 'I',
 		format: 'SW rs2, offset(rs1)',
 		description: 'Stores word from register rs2 into memory at address (rs1 + offset).',
 		operation: 'Mem[R[rs1] + offset] ← R[rs2]',
@@ -226,7 +228,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	},
 	SB: {
 		name: 'SB',
-		type: 'S',
+		type: 'I',
 		format: 'SB rs2, offset(rs1)',
 		description:
 			'Stores rs2 into memory at address rs1 + offset. The timing is that of a byte store, but the whole value is stored.',
@@ -240,7 +242,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	},
 	SH: {
 		name: 'SH',
-		type: 'S',
+		type: 'I',
 		format: 'SH rs2, offset(rs1)',
 		description:
 			'Stores rs2 into memory at address rs1 + offset. The timing is that of a half-word store, but the whole value is stored.',
@@ -254,7 +256,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	},
 	BEQ: {
 		name: 'BEQ',
-		type: 'B',
+		type: 'I',
 		format: 'BEQ rs1, rs2, label',
 		description: 'Branch if Equal. Jumps to label if rs1 == rs2.',
 		operation: 'if (R[rs1] == R[rs2]) PC ← label',
@@ -267,7 +269,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	},
 	BNE: {
 		name: 'BNE',
-		type: 'B',
+		type: 'I',
 		format: 'BNE rs1, rs2, label',
 		description: 'Branch if Not Equal. Jumps to label if rs1 != rs2.',
 		operation: 'if (R[rs1] != R[rs2]) PC ← label',
@@ -280,9 +282,10 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	},
 	BLT: {
 		name: 'BLT',
-		type: 'B',
+		type: 'I',
 		format: 'BLT rs1, rs2, label',
-		description: 'Branch if Less Than. Jumps to label if rs1 < rs2.',
+		description:
+			'Branch if Less Than. Jumps to label if rs1 < rs2. A real MIPS assembler turns it into SLT and BNE.',
 		operation: 'if (R[rs1] < R[rs2]) PC ← label',
 		operands: [
 			{ name: 'rs1', desc: 'Source register 1' },
@@ -293,9 +296,10 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	},
 	BGE: {
 		name: 'BGE',
-		type: 'B',
+		type: 'I',
 		format: 'BGE rs1, rs2, label',
-		description: 'Branch if Greater or Equal. Jumps to label if rs1 >= rs2.',
+		description:
+			'Branch if Greater or Equal. Jumps to label if rs1 >= rs2. A real MIPS assembler turns it into SLT and BEQ.',
 		operation: 'if (R[rs1] >= R[rs2]) PC ← label',
 		operands: [
 			{ name: 'rs1', desc: 'Source register 1' },
@@ -306,7 +310,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	},
 	NOP: {
 		name: 'NOP',
-		type: 'Special',
+		type: null,
 		format: 'NOP',
 		description: 'No OPeration. Does nothing.',
 		operands: [],
@@ -314,6 +318,63 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 	}
 };
 
-export function getAllOps(): string[] {
-	return Object.keys(instructionDocs).sort();
+/** All the instructions, with those that work alike together. */
+export const OP_GROUPS: string[][] = [
+	['ADD', 'SUB', 'MUL', 'AND', 'OR', 'XOR', 'SLT'],
+	['ADDI', 'ANDI', 'ORI', 'XORI', 'SLTI'],
+	['LW', 'SW', 'LB', 'LH', 'SB', 'SH'],
+	['BEQ', 'BNE', 'BLT', 'BGE', 'NOP']
+];
+
+const CALCULATIONS: Record<string, (other: string) => string> = {
+	ADD: (other) => `Adds rs1 and ${other}`,
+	SUB: (other) => `Subtracts ${other} from rs1`,
+	MUL: (other) => `Multiplies rs1 by ${other}`,
+	AND: (other) => `ANDs the bits of rs1 and ${other}`,
+	OR: (other) => `ORs the bits of rs1 and ${other}`,
+	XOR: (other) => `XORs the bits of rs1 and ${other}`,
+	SLT: (other) => `Compares rs1 with ${other}`
+};
+
+/** What an instruction does in each stage. Null where it only passes through. */
+export function getStages(op: string): Record<StageName, string | null> {
+	const F = 'Fetches the instruction';
+	const group = OP_GROUPS.findIndex((ops) => ops.includes(op));
+
+	if (op === 'NOP') return { F, D: null, E: null, M: null, W: null };
+	if (group === 0) {
+		return {
+			F,
+			D: 'Reads rs1 and rs2',
+			E: CALCULATIONS[op]('rs2'),
+			M: null,
+			W: 'Writes rd'
+		};
+	}
+	if (group === 1) {
+		return {
+			F,
+			D: 'Reads rs1',
+			E: CALCULATIONS[op.slice(0, -1)]('imm'),
+			M: null,
+			W: 'Writes rd'
+		};
+	}
+	if (group === 2) {
+		const isLoad = op.startsWith('L');
+		return {
+			F,
+			D: isLoad ? 'Reads rs1' : 'Reads rs1 and rs2',
+			E: 'Adds rs1 and offset',
+			M: isLoad ? 'Reads that address' : 'Writes rs2 to that address',
+			W: isLoad ? 'Writes rd' : null
+		};
+	}
+	return {
+		F,
+		D: 'Reads rs1 and rs2',
+		E: 'Compares them, and decides whether to jump',
+		M: null,
+		W: null
+	};
 }

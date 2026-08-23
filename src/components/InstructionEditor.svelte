@@ -81,6 +81,11 @@
 			.split(/[\s,]/)[0];
 		return instructionDocs[opcode.toUpperCase()] ?? null;
 	});
+
+	// The docs follow what is being written
+	$effect(() => {
+		if (hint) view.learn(hint.name, view.caretRow);
+	});
 </script>
 
 <div class="editor">

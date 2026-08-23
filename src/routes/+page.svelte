@@ -15,10 +15,12 @@
 	import RegisterStrip from '../components/RegisterStrip.svelte';
 	import StatusBar from '../components/StatusBar.svelte';
 	import HelpDialog from '../components/HelpDialog.svelte';
+	import DocsPanel from '../components/DocsPanel.svelte';
 	import EdgeStrip from '../components/controls/EdgeStrip.svelte';
 	import Resizer from '../components/controls/Resizer.svelte';
 
 	const EDITOR = { usual: 340, min: 220, max: 720 };
+	const DOCS = { usual: 360, min: 280, max: 640 };
 
 	const app = getAppState();
 
@@ -31,8 +33,10 @@
 
 	let editorOpen = $state(true);
 	let editorWidth = $state(EDITOR.usual);
+	let docsOpen = $state(false);
+	let docsWidth = $state(DOCS.usual);
 
-	const saveLayout = () => storage.saveLayout({ editorOpen, editorWidth });
+	const saveLayout = () => storage.saveLayout({ editorOpen, editorWidth, docsOpen, docsWidth });
 
 	function loadLayout() {
 		const saved = storage.loadLayout();
@@ -40,6 +44,8 @@
 			typeof value === 'number' && value >= min && value <= max ? value : usual;
 		editorOpen = saved?.editorOpen !== false;
 		editorWidth = width(saved?.editorWidth, EDITOR);
+		docsOpen = saved?.docsOpen === true;
+		docsWidth = width(saved?.docsWidth, DOCS);
 	}
 
 	onMount(() => {
@@ -71,6 +77,11 @@
 
 	function toggleEditor() {
 		editorOpen = !editorOpen;
+		saveLayout();
+	}
+
+	function toggleDocs() {
+		docsOpen = !docsOpen;
 		saveLayout();
 	}
 </script>
@@ -127,6 +138,23 @@
 				<RegisterStrip />
 			</div>
 		</div>
+
+		{#if !phone.current}
+			{#if docsOpen}
+				<aside class="docs" style="--width: {docsWidth}px" aria-label="Docs">
+					<DocsPanel />
+					<Resizer
+						edge="left"
+						label="Docs width"
+						{...DOCS}
+						width={docsWidth}
+						onresize={(width) => (docsWidth = width)}
+						ondone={saveLayout}
+					/>
+				</aside>
+			{/if}
+			<EdgeStrip side="right" label="Docs" open={docsOpen} onclick={toggleDocs} />
+		{/if}
 	</main>
 
 	<StatusBar />
@@ -155,11 +183,17 @@
 		min-width: 0;
 	}
 
-	/* Gives up width before the grid gets too small to be useful */
+	/* Panels give up width before the grid gets too small to be useful */
 	.editor {
 		position: relative;
 		flex: 0 1 var(--width);
 		min-width: 13.75rem;
+	}
+
+	.docs {
+		position: relative;
+		flex: 0 0 min(var(--width), 40%);
+		min-width: 0;
 	}
 
 	.pipeline {
@@ -192,6 +226,25 @@
 		text-decoration: underline;
 	}
 
+	/* No room for three columns: the docs go over the grid */
+	@media (max-width: 1200px) {
+		.docs {
+			position: absolute;
+			top: 0;
+			right: 1.5rem;
+			bottom: 0;
+			z-index: 12;
+			width: min(var(--width), 100% - 4rem);
+			box-shadow: 0 0 24px rgba(0, 0, 0, 0.35);
+		}
+	}
+
+	@media (max-width: 1200px) and (pointer: coarse) {
+		.docs {
+			right: 2.25rem;
+		}
+	}
+
 	@media (max-width: 900px) {
 		.work {
 			flex-direction: column;
@@ -221,7 +274,9 @@
 	/* Phones. Hidden here too because the page arrives before the script that removes them */
 	@media (max-width: 600px), (max-height: 480px) and (pointer: coarse) {
 		.editor,
-		main :global(button.left) {
+		.docs,
+		main :global(button.left),
+		main :global(button.right) {
 			display: none;
 		}
 	}

@@ -286,7 +286,9 @@
 	function onKeydown(event: KeyboardEvent) {
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
 		const target = event.target as HTMLElement;
-		if (target.closest('input, [contenteditable], [popover], dialog, [role="separator"]'))
+		if (
+			target.closest('input, [contenteditable], [popover], dialog, aside, [role="separator"]')
+		)
 			return;
 		if (!grid) return;
 		switch (event.key) {

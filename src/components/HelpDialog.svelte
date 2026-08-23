@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { getAllOps, instructionDocs } from '$lib/instructionData';
+	import { OP_GROUPS, instructionDocs } from '$lib/instructionData';
 
-	const docs = getAllOps().map((op) => instructionDocs[op]);
+	const docs = OP_GROUPS.flat().map((op) => instructionDocs[op]);
 
 	let dialog: HTMLDialogElement;
 

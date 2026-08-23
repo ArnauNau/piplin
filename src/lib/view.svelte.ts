@@ -13,6 +13,12 @@ export interface Spot {
 	exec?: ExecutionId | null; // tells apart iterations that overlap
 }
 
+/** What the docs are open at. */
+export interface Topic {
+	op: string;
+	row: number | null; // the instruction of the program it comes from, if any
+}
+
 function sameSpot(a: Spot | null, b: Spot | null): boolean {
 	return a === b || (a?.row === b?.row && a?.cycle === b?.cycle && a?.exec === b?.exec);
 }
@@ -22,6 +28,7 @@ function createView() {
 	let hovered = $state.raw<Spot | null>(null);
 	let pinned = $state.raw<Spot | null>(null);
 	let caretLine = $state<number | null>(null);
+	let asked = $state.raw<(Topic & { program: number }) | null>(null);
 
 	// Pointing previews, clicking stays. A spot that no longer exists counts as none.
 	const spot = $derived.by((): Spot | null => {
@@ -51,7 +58,30 @@ function createView() {
 		return row === -1 ? null : row;
 	});
 
+	// The last instruction selected, written or looked up. To begin with, the first of the program
+	const topic = $derived.by((): Topic => {
+		const instructions = app.simulation?.instructions;
+		if (asked) {
+			const isHere =
+				asked.row !== null &&
+				asked.program === app.programsOpened &&
+				instructions?.[asked.row]?.opcode === asked.op;
+			if (isHere || asked.row === null) return asked;
+			if (asked.program === app.programsOpened) return { op: asked.op, row: null };
+		}
+		return instructions ? { op: instructions[0].opcode, row: 0 } : { op: 'ADD', row: null };
+	});
+
+	function learn(op: string, row: number | null = null) {
+		asked = { op, row, program: app.programsOpened };
+	}
+
 	return {
+		get topic() {
+			return topic;
+		},
+		learn,
+
 		get spot() {
 			return spot;
 		},
@@ -85,6 +115,8 @@ function createView() {
 		},
 		pin(next: Spot | null) {
 			pinned = next;
+			const instr = next?.row != null ? app.simulation?.instructions[next.row] : undefined;
+			if (instr) learn(instr.opcode, instr.index);
 		},
 		clear() {
 			hovered = null;

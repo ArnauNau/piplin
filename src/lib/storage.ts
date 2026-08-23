@@ -9,6 +9,8 @@ const LAYOUT_KEY = 'piplin:layout';
 export interface Layout {
 	editorOpen: boolean;
 	editorWidth: number;
+	docsOpen: boolean;
+	docsWidth: number;
 }
 
 // Storage can be missing or full, for example in a private window. The page works without it.

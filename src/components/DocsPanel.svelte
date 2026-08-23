@@ -1,0 +1,322 @@
+<script lang="ts">
+	import { getAppState } from '$lib/stores.svelte';
+	import { getView } from '$lib/view.svelte';
+	import { getStages, instructionDocs, OP_GROUPS } from '$lib/instructionData';
+	import { summarizeStalls } from '$lib/explain';
+	import type { Instruction, StageName } from '$lib/types';
+	import Parts from './Parts.svelte';
+
+	const STAGES: StageName[] = ['F', 'D', 'E', 'M', 'W'];
+
+	const app = getAppState();
+	const view = getView();
+
+	let page: HTMLElement;
+
+	const op = $derived(view.topic.op);
+	const doc = $derived(instructionDocs[op]);
+
+	const instr = $derived(
+		view.topic.row === null ? null : (app.simulation?.instructions[view.topic.row] ?? null)
+	);
+	const stalls = $derived(
+		instr && app.simulation ? summarizeStalls(app.simulation.result, instr.index) : null
+	);
+
+	const stages = $derived.by(() => {
+		const actions = getStages(op);
+		const { alu, mul, mem } = app.config.latencies;
+		const cycles = { F: 1, D: 1, E: op === 'MUL' ? mul : alu, M: actions.M ? mem : 1, W: 1 };
+		return STAGES.map((stage) => ({ stage, action: actions[stage], cycles: cycles[stage] }));
+	});
+
+	const nameOf = (reg: string | undefined) =>
+		(reg && app.simulation?.registerNames.get(reg)) ?? reg ?? '';
+
+	/** The operation with the registers and numbers of one instruction in place of rd, rs1... */
+	function fillIn(operation: string, { rd, rs1, rs2, imm, targetLabel }: Instruction): string {
+		return operation
+			.replace(/R\[(\w+)\]/g, (_, name) => nameOf({ rd, rs1, rs2 }[name as 'rd']))
+			.replace(/\b(imm|offset)\b/, String(imm))
+			.replace(/\blabel\b/, targetLabel ?? '');
+	}
+
+	/** Splits a text so that operand names can be set apart. */
+	const words = (text: string) => text.split(/\b(rd|rs1|rs2|imm|offset|label)\b/);
+
+	$effect(() => {
+		void op;
+		page.scrollTo(0, 0);
+	});
+</script>
+
+{#snippet prose(text: string)}
+	{#each words(text) as word, i (i)}{#if i % 2}<code>{word}</code>{:else}{word}{/if}{/each}
+{/snippet}
+
+<div class="panel">
+	<div class="ops" role="group" aria-label="Instructions">
+		{#each OP_GROUPS as group, i (i)}
+			<div class="group">
+				{#each group as name (name)}
+					<button aria-pressed={name === op} onclick={() => view.learn(name)}
+						>{name}</button
+					>
+				{/each}
+			</div>
+		{/each}
+	</div>
+
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<article bind:this={page} tabindex="0" aria-label={op}>
+		<header>
+			<h2>{op}</h2>
+			{#if doc.type}<span>{doc.type}-type</span>{/if}
+		</header>
+
+		<p>{@render prose(doc.description)}</p>
+
+		<div class="code">
+			<code class="format">{doc.format}</code>
+			{#if doc.operation}<code>{doc.operation}</code>{/if}
+		</div>
+
+		{#if doc.operands.length > 0}
+			<dl>
+				{#each doc.operands as operand (operand.name)}
+					<dt><code>{operand.name}</code></dt>
+					<dd>{operand.desc}</dd>
+				{/each}
+			</dl>
+
+			<h3>Example</h3>
+			<div class="code"><code>{doc.example}</code></div>
+		{/if}
+
+		<h3>In the pipeline</h3>
+		<ol>
+			{#each stages as { stage, action, cycles } (stage)}
+				<li class={{ idle: action === null }}>
+					<span class="badge {stage}">{stage}</span>
+					<span>
+						{#if action}{@render prose(action)}{:else}Passes through{/if}{#if cycles > 1}<span
+								class="cycles">, {cycles} cycles</span
+							>{/if}
+					</span>
+				</li>
+			{/each}
+		</ol>
+
+		{#if instr}
+			<h3>In your program, line {instr.line}</h3>
+			<div class="code">
+				<code class="format">{instr.raw}</code>
+				{#if doc.operation}<code>{fillIn(doc.operation, instr)}</code>{/if}
+			</div>
+			{#if stalls && stalls.suffered.length + stalls.caused.length > 0}
+				<ul>
+					{#each stalls.suffered as stall, i (i)}
+						<li>
+							{stall.cycles}
+							{stall.cycles === 1 ? 'cycle' : 'cycles'}
+							<Parts parts={stall.reason} />
+						</li>
+					{/each}
+					{#each stalls.caused as stall, i (i)}
+						<li>
+							<Parts parts={stall.reason} />, {stall.cycles}
+							{stall.cycles === 1 ? 'cycle' : 'cycles'}
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<p>No stalls.</p>
+			{/if}
+		{/if}
+	</article>
+</div>
+
+<style>
+	.panel {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		background: var(--bg-secondary);
+	}
+
+	.ops {
+		display: flex;
+		flex-direction: column;
+		flex-shrink: 0;
+		gap: 1px;
+		padding: 0.5rem 0.75rem;
+		border-bottom: 1px solid var(--border-color);
+	}
+
+	.group {
+		display: grid;
+		grid-template-columns: repeat(7, 1fr);
+		gap: 1px;
+	}
+
+	.ops button {
+		height: 1.625rem;
+		padding: 0;
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		color: var(--text-secondary);
+		background: var(--bg-primary);
+		border: none;
+		border-radius: 2px;
+	}
+
+	.ops button:hover {
+		color: var(--text-primary);
+		background: var(--bg-tertiary);
+	}
+
+	.ops button[aria-pressed='true'] {
+		color: white;
+		background: var(--accent-fill);
+	}
+
+	article {
+		flex: 1;
+		min-height: 0;
+		padding: 1rem 0.75rem 1.5rem;
+		overflow-y: auto;
+		font-size: 0.8125rem;
+		line-height: 1.5;
+		color: var(--text-secondary);
+	}
+
+	article:focus-visible {
+		outline-offset: -2px;
+	}
+
+	header {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		margin-bottom: 0.25rem;
+	}
+
+	h2 {
+		font-size: 1.25rem;
+		color: var(--text-primary);
+	}
+
+	header span {
+		font-size: 0.75rem;
+		color: var(--text-tertiary);
+	}
+
+	h3 {
+		margin: 1.25rem 0 0.375rem;
+		font-size: 0.8125rem;
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	p code,
+	li code {
+		font-size: 0.95em;
+		color: var(--text-primary);
+	}
+
+	.code {
+		display: flex;
+		flex-direction: column;
+		gap: 0.125rem;
+		padding: 0.5rem 0.625rem;
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+		background: var(--bg-primary);
+		border-radius: 4px;
+	}
+
+	p + .code {
+		margin-top: 0.75rem;
+	}
+
+	.format {
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	dl {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: 0.125rem 1rem;
+		margin: 0.75rem 0 0;
+	}
+
+	dt {
+		color: var(--text-primary);
+	}
+
+	dd {
+		margin: 0;
+	}
+
+	ol,
+	ul {
+		padding: 0;
+		margin: 0;
+		list-style: none;
+	}
+
+	ol li {
+		display: flex;
+		gap: 0.625rem;
+		align-items: baseline;
+		margin-bottom: 0.25rem;
+	}
+
+	ul {
+		margin-top: 0.5rem;
+	}
+
+	.idle,
+	.cycles {
+		color: var(--text-tertiary);
+	}
+
+	.badge {
+		flex-shrink: 0;
+		width: 20px;
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		font-weight: 600;
+		line-height: 17px;
+		text-align: center;
+		color: var(--stage-text);
+	}
+
+	.idle .badge {
+		color: var(--stage-stall-text);
+		background: var(--stage-stall);
+	}
+
+	li:not(.idle) .F {
+		background: var(--stage-fetch);
+	}
+	li:not(.idle) .D {
+		background: var(--stage-decode);
+	}
+	li:not(.idle) .E {
+		background: var(--stage-execute);
+	}
+	li:not(.idle) .M {
+		background: var(--stage-memory);
+	}
+	li:not(.idle) .W {
+		background: var(--stage-writeback);
+	}
+
+	@media (pointer: coarse) {
+		.ops button {
+			height: 2.25rem;
+		}
+	}
+</style>
