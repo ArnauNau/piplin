@@ -115,6 +115,30 @@
 		});
 	});
 
+	// Where each pass begins, written on the row of the label. Short if the next one is too close
+	const passes = $derived.by(() => {
+		const starts = grid?.passStarts ?? [];
+		return starts.flatMap((run, i) => {
+			if (!grid || !run.pass || run.start < firstCycle || run.start > lastCycle) return [];
+			const next = starts.slice(i + 1).find((other) => other.row === run.row);
+			const isTight = next !== undefined && next.start - run.start < 2;
+			return [
+				{
+					run,
+					text: isTight ? `${run.pass.number}` : `pass ${run.pass.number}`,
+					top: grid.rows[run.row].top - LABEL_HEIGHT,
+					height: LABEL_HEIGHT + run.lane * CELL_HEIGHT
+				}
+			];
+		});
+	});
+
+	// Everything that was executed in the same pass as the active cell
+	const samePass = $derived.by(() => {
+		const pass = view.cell?.pass;
+		return pass && grid ? grid.runs.filter((run) => run.pass === pass) : [];
+	});
+
 	const marked = $derived(new Set(view.explanation?.registers ?? []));
 	const activeRow = $derived(view.spot?.row ?? view.caretRow);
 
@@ -366,7 +390,8 @@
 		if (isPreview || !spot || spot.cycle === null || !grid) return '';
 		if (!cell || !explanation) return `Cycle ${spot.cycle}`;
 		const what = explanation.lines.map(plain).join(' ');
-		return `Cycle ${spot.cycle}, ${grid.rows[cell.row].instr.raw}: ${explanation.stage}. ${what}`;
+		const pass = cell.pass ? `, pass ${cell.pass.number}` : '';
+		return `Cycle ${spot.cycle}${pass}, ${grid.rows[cell.row].instr.raw}: ${explanation.stage}. ${what}`;
 	});
 </script>
 
@@ -456,6 +481,14 @@
 							<div class="divider" style="top: {row.top - LABEL_HEIGHT / 2}px"></div>
 						{/if}
 					{/each}
+					{#each passes as { run, text, top, height } (run.exec)}
+						<div
+							class={['pass', { active: run.pass === view.cell?.pass }]}
+							style="left: {xOf(run.start) - GAP}px; top: {top}px; height: {height}px"
+						>
+							<span>{text}</span>
+						</div>
+					{/each}
 					{#if band}
 						<div
 							class="band"
@@ -472,13 +505,30 @@
 
 					{#each cells as cell (cell.exec * 4096 + cell.cycle)}
 						<div
-							class={['cell', cell.kind, { forwarded: cell.forwarded }]}
+							class={[
+								'cell',
+								cell.kind,
+								{
+									forwarded: cell.forwarded,
+									'after-run': cell.afterRun,
+									'before-run': cell.beforeRun
+								}
+							]}
 							style="left: {xOf(cell.cycle)}px; top: {cellTop(grid, cell)}px"
 						>
 							{cell.text}
 						</div>
 					{/each}
 
+					{#each samePass as run (run.exec)}
+						<div
+							class="run"
+							style="left: {xOf(run.start)}px; top: {grid.rows[run.row].top +
+								run.lane * CELL_HEIGHT}px; width: {(run.end - run.start + 1) *
+								CELL_WIDTH -
+								GAP}px"
+						></div>
+					{/each}
 					{#each sources as source, i (i)}
 						<div
 							class="ring {source.kind}"
@@ -691,6 +741,37 @@
 		border-top: 1px dashed var(--border-color);
 	}
 
+	/* The line goes down to where the pass begins, which may be on the second line of the row */
+	.pass {
+		position: absolute;
+		font-family: inherit;
+		font-size: 0.6875rem;
+		line-height: 24px;
+		color: var(--text-tertiary);
+		pointer-events: none;
+		border-left: 1px solid var(--border-strong);
+	}
+
+	.pass span {
+		padding: 0 0.375rem 0 0.25rem;
+		white-space: nowrap;
+		background: var(--bg-secondary);
+	}
+
+	.pass.active {
+		font-weight: 700;
+		color: var(--text-primary);
+		border-color: var(--text-secondary);
+	}
+
+	.run {
+		position: absolute;
+		height: 24px;
+		pointer-events: none;
+		outline: 1px solid var(--text-secondary);
+		outline-offset: 1px;
+	}
+
 	.band {
 		position: absolute;
 		pointer-events: none;
@@ -711,6 +792,16 @@
 		text-align: center;
 		color: var(--stage-text);
 		contain: strict;
+	}
+
+	/* Rounded only where two runs touch, to show where one ends and the other begins */
+	.after-run {
+		border-top-left-radius: 7px;
+		border-bottom-left-radius: 7px;
+	}
+	.before-run {
+		border-top-right-radius: 7px;
+		border-bottom-right-radius: 7px;
 	}
 
 	.F {

@@ -91,7 +91,14 @@
 			<header>
 				<span class="stage {view.cell.kind}">{view.explanation.stage}</span>
 				<code>{instr.raw}</code>
-				<span class="cycle">cycle {view.cell.cycle}</span>
+				<span class="cycle">
+					{#if view.cell.pass}
+						pass {view.cell.pass.number}{view.cell.pass.total
+							? ` of ${view.cell.pass.total}`
+							: ''},
+					{/if}
+					cycle {view.cell.cycle}
+				</span>
 			</header>
 			{#each view.explanation.lines as line, i (i)}
 				<p><Parts parts={line} /></p>
@@ -127,7 +134,7 @@
 		position: absolute;
 		z-index: 10;
 		width: max-content;
-		max-width: min(21rem, calc(100% - 16px));
+		max-width: min(25rem, calc(100% - 16px));
 		padding: 0.5rem 0.75rem 0.625rem;
 		font-size: 0.8125rem;
 		line-height: 1.45;

@@ -35,8 +35,8 @@
 				the registers and memory after that cycle.
 			</p>
 			<p>
-				In a loop, the same row holds every pass. If two passes overlap, the row gets a
-				second line.
+				Loops keep one row per instruction. The label's row numbers each pass, and passes
+				that overlap alternate between two lines.
 			</p>
 		</section>
 
