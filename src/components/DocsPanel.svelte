@@ -3,7 +3,8 @@
 	import { getView } from '$lib/view.svelte';
 	import { getStages, instructionDocs, OP_GROUPS } from '$lib/instructionData';
 	import { summarizeStalls } from '$lib/explain';
-	import type { Instruction, StageName } from '$lib/types';
+	import { splitLine, type SourceLine } from '$lib/source';
+	import type { StageName } from '$lib/types';
 	import Parts from './Parts.svelte';
 
 	const STAGES: StageName[] = ['F', 'D', 'E', 'M', 'W'];
@@ -30,15 +31,23 @@
 		return STAGES.map((stage) => ({ stage, action: actions[stage], cycles: cycles[stage] }));
 	});
 
-	const nameOf = (reg: string | undefined) =>
-		(reg && app.simulation?.registerNames.get(reg)) ?? reg ?? '';
+	const written = $derived(instr ? splitLine(app.code.split('\n')[instr.line - 1] ?? '') : null);
 
 	/** The operation with the registers and numbers of one instruction in place of rd, rs1... */
-	function fillIn(operation: string, { rd, rs1, rs2, imm, targetLabel }: Instruction): string {
-		return operation
-			.replace(/R\[(\w+)\]/g, (_, name) => nameOf({ rd, rs1, rs2 }[name as 'rd']))
-			.replace(/\b(imm|offset)\b/, String(imm))
-			.replace(/\blabel\b/, targetLabel ?? '');
+	function fillIn(operation: string, { operands }: SourceLine): string {
+		// 4($2) has two operands, and so has offset(rs1)
+		const split = (tokens: { text: string }[]) =>
+			tokens.flatMap(({ text }) => text.split(/[()]/).filter((part) => part !== ''));
+		const names = split(splitLine(doc.format).operands);
+		const given = split(operands);
+		return names.reduce(
+			(text, name, i) =>
+				text.replace(
+					new RegExp(`R\\[${name}\\]|\\b${name}\\b`, 'g'),
+					() => given[i] ?? name
+				),
+			operation
+		);
 	}
 
 	/** Splits a text so that operand names can be set apart. */
@@ -107,11 +116,11 @@
 			{/each}
 		</ol>
 
-		{#if instr}
+		{#if instr && written}
 			<h3>In your program, line {instr.line}</h3>
 			<div class="code">
-				<code class="format">{instr.raw}</code>
-				{#if doc.operation}<code>{fillIn(doc.operation, instr)}</code>{/if}
+				<code class="format">{written.text}</code>
+				{#if doc.operation}<code>{fillIn(doc.operation, written)}</code>{/if}
 			</div>
 			{#if stalls && stalls.suffered.length + stalls.caused.length > 0}
 				<ul>

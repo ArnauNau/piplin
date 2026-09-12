@@ -34,10 +34,10 @@ describe('Shared links', () => {
 			mul: 9999,
 			mem: 'x',
 			predictor: 'magic',
-			registers: { $0: 5, $1: 3, $99: 1, $2: 'x', __proto__: 1 }
+			registers: { $0: 5, $1: 3, $99: 1, $2: 'x', $3: 2 ** 40, __proto__: 1 }
 		});
 		expect(config.latencies).toEqual(defaultConfig().latencies);
 		expect(config.branchPredictor).toBe('none');
-		expect(config.initialRegisters).toEqual({ ...defaultConfig().initialRegisters, $1: 3 });
+		expect(config.initialRegisters).toEqual({ $1: 3 });
 	});
 });

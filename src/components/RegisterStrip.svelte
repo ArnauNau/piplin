@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
 	import { getView } from '$lib/view.svelte';
-	import { registersAfter } from '$lib/explain';
-	import { getDestRegister, getSourceRegisters } from '$lib/simulator/hazards';
+	import { formatAddress, memoryAfter, registersAfter, wordAt } from '$lib/explain';
+	import { registerOrder } from '$lib/registers';
 
 	const app = getAppState();
 	const view = getView();
@@ -13,47 +13,44 @@
 	// Everything the program touches is always listed, so that nothing moves between cycles
 	const registers = $derived.by(() => {
 		if (!simulation) return [];
-		const initial = app.config.initialRegisters;
+		const { start, registerWrites } = simulation.result;
 		const widths: Record<string, number> = {};
 		const measure = (reg: string, value: number) =>
 			(widths[reg] = Math.max(widths[reg] ?? 1, String(value).length));
-		for (const instr of simulation.instructions) {
-			for (const reg of [...getSourceRegisters(instr), getDestRegister(instr)]) {
-				if (reg) measure(reg, initial[reg] ?? 0);
+		for (const { reads, writes } of simulation.instructions) {
+			for (const reg of [...reads, ...writes]) {
+				if (reg && reg !== '$0') measure(reg, start[reg] ?? 0);
 			}
 		}
-		for (const write of simulation.result.registerWrites) measure(write.register, write.value);
+		for (const write of registerWrites) measure(write.register, write.value);
 		return Object.entries(widths)
 			.map(([reg, width]) => ({
 				reg,
 				width,
 				name: simulation.registerNames.get(reg) ?? reg
 			}))
-			.sort((a, b) => Number(a.reg.slice(1)) - Number(b.reg.slice(1)));
+			.sort((a, b) => registerOrder(a.reg) - registerOrder(b.reg));
 	});
+
+	const wordOf = (address: number) => address - (address % 4);
 
 	const addresses = $derived.by(() => {
-		const widths: Record<number, number> = {};
-		for (const { address, value } of simulation?.result.memoryAccesses ?? []) {
-			widths[address] = Math.max(widths[address] ?? 1, String(value).length);
-		}
-		return Object.entries(widths)
-			.map(([address, width]) => ({ address: Number(address), width }))
-			.sort((a, b) => a.address - b.address);
+		if (!simulation) return [];
+		const { accesses, memoryWrites } = simulation.result;
+		const touched = [
+			...accesses.map((access) => wordOf(access.address)),
+			...memoryWrites.flatMap(({ address, bytes }) =>
+				bytes.map((_, i) => wordOf(address + i))
+			)
+		];
+		const memory = memoryAfter(simulation.result, Infinity);
+		return [...new Set(touched)]
+			.sort((a, b) => a - b)
+			.map((address) => ({ address, width: String(wordAt(memory, address)).length }));
 	});
 
-	const values = $derived(
-		simulation ? registersAfter(simulation.result, app.config.initialRegisters, cycle) : {}
-	);
-
-	const memory = $derived.by(() => {
-		const contents: Record<number, number> = {};
-		for (const access of simulation?.result.memoryAccesses ?? []) {
-			if (access.cycle > cycle) break;
-			if (access.kind === 'store') contents[access.address] = access.value;
-		}
-		return contents;
-	});
+	const values = $derived(simulation ? registersAfter(simulation.result, cycle) : {});
+	const memory = $derived(simulation ? memoryAfter(simulation.result, cycle) : null);
 
 	const written = $derived(
 		new Set(
@@ -64,7 +61,9 @@
 	);
 	const accessed = $derived(
 		new Set(
-			simulation?.result.memoryAccesses.filter((a) => a.cycle === cycle).map((a) => a.address)
+			simulation?.result.accesses
+				.filter((a) => a.cycle === cycle)
+				.map((a) => wordOf(a.address))
 		)
 	);
 	const isEnd = $derived(!view.spot?.cycle);
@@ -82,8 +81,8 @@
 			{/each}
 			{#each addresses as { address, width } (address)}
 				<li class={['memory', { changed: !isEnd && accessed.has(address) }]}>
-					<span>[{address}]</span>
-					<b style="min-width: {width}ch">{memory[address] ?? 0}</b>
+					<span>[{formatAddress(address)}]</span>
+					<b style="min-width: {width}ch">{memory ? wordAt(memory, address) : 0}</b>
 				</li>
 			{/each}
 		</ul>

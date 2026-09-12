@@ -4,9 +4,9 @@
 	import { getView } from '$lib/view.svelte';
 	import { registerEditor } from '$lib/editor-bridge';
 	import { instructionDocs } from '$lib/instructionData';
-	import { commentStart } from '$lib/parser';
+	import { commentStart } from '$lib/source';
 	import type { Editor } from './editor/create';
-	import type { ParseError } from '$lib/types';
+	import type { Remark } from '$lib/types';
 
 	let { onLeave }: { onLeave: () => void } = $props();
 
@@ -18,7 +18,7 @@
 
 	let host: HTMLElement;
 	let editor = $state.raw<Editor | null>(null);
-	let shownErrors = $state.raw<ParseError[]>([]);
+	let shownErrors = $state.raw<Remark[]>([]);
 
 	onMount(() => {
 		let gone = false;
@@ -60,6 +60,9 @@
 		return () => clearTimeout(timer);
 	});
 
+	// About a program that works, so they give way to errors
+	const warnings = $derived(app.errors.length > 0 ? [] : (app.simulation?.remarks ?? []));
+
 	const activeLine = $derived.by(() => {
 		const row = view.spot?.row;
 		if (row === null || row === undefined || app.errors.length > 0) return null;
@@ -67,7 +70,7 @@
 	});
 
 	$effect(() => {
-		editor?.setMarks({ errors: shownErrors, activeLine });
+		editor?.setMarks({ errors: shownErrors, warnings, activeLine });
 	});
 
 	// Reminds how to write the instruction under the caret
@@ -88,6 +91,21 @@
 	});
 </script>
 
+{#snippet remarks(list: Remark[], label: string)}
+	{#if list.length > 0}
+		<ul class={['remarks', { errors: label === 'Errors' }]} aria-label={label}>
+			{#each list as { line, from, message } (`${line}:${from}`)}
+				<li>
+					<button onclick={() => editor?.goToLine(line)}>
+						<span class="line">{line}</span>
+						<span>{message}</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+{/snippet}
+
 <div class="editor">
 	<div class="host" bind:this={host}>
 		{#if !editor}
@@ -95,18 +113,8 @@
 		{/if}
 	</div>
 
-	{#if shownErrors.length > 0}
-		<ul class="errors" aria-label="Errors">
-			{#each shownErrors as error (`${error.line}:${error.from}`)}
-				<li>
-					<button onclick={() => editor?.goToLine(error.line)}>
-						<span class="line">{error.line}</span>
-						<span>{error.message}</span>
-					</button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+	{@render remarks(shownErrors, 'Errors')}
+	{@render remarks(warnings, 'Warnings')}
 
 	<div class="hint">
 		{#if hint}
@@ -140,18 +148,22 @@
 		white-space: pre-wrap;
 	}
 
-	.errors {
+	.remarks {
 		flex-shrink: 0;
 		max-height: 30%;
 		margin: 0;
 		padding: 0.25rem 0;
 		overflow-y: auto;
 		list-style: none;
-		background: var(--error-bg);
-		border-top: 1px solid var(--error-border);
+		border-top: 1px solid var(--border-color);
 	}
 
-	.errors button {
+	.errors {
+		background: var(--error-bg);
+		border-color: var(--error-border);
+	}
+
+	.remarks button {
 		display: flex;
 		gap: 0.5rem;
 		width: 100%;
@@ -159,16 +171,24 @@
 		font-size: 0.75rem;
 		line-height: 1.4;
 		text-align: left;
-		color: var(--error-text);
+		color: var(--worse);
 		background: none;
 		border: none;
+	}
+
+	.errors button {
+		color: var(--error-text);
+	}
+
+	.remarks button:hover {
+		background: var(--row-highlight);
 	}
 
 	.errors button:hover {
 		background: var(--error-bg);
 	}
 
-	.errors .line {
+	.remarks .line {
 		min-width: 1.5rem;
 		font-family: var(--font-mono);
 		text-align: right;

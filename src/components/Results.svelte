@@ -8,17 +8,20 @@
 
 	const result = $derived(app.simulation?.result ?? null);
 
-	const completed = $derived(app.simulation?.grid.completed ?? 0);
-
 	const change = $derived(
 		result && app.cyclesBefore !== null ? result.totalCycles - app.cyclesBefore : 0
 	);
 
-	// The branch that keeps going back, when the program had to be stopped
+	const status = $derived(result?.status ?? null);
+
+	// The jump that keeps going back, when the program had to be stopped
 	const endless = $derived.by(() => {
-		if (!result?.truncated) return null;
-		const last = result.predictions.findLast((p) => p.actual);
-		return last ? (result.instanceMap.get(last.executionId)?.instruction ?? null) : null;
+		if (!result || status?.kind !== 'running') return null;
+		const last = result.trace.findLast(({ instruction: { target, index }, guess }) => {
+			const isTaken = guess ? guess.taken : true;
+			return target !== undefined && target <= index && isTaken;
+		});
+		return last?.instruction ?? null;
 	});
 
 	const plural = (n: number, one: string, many = `${one}s`) =>
@@ -27,6 +30,9 @@
 
 <div class="results">
 	<div class="numbers" aria-live="polite">
+		{#if app.engineFailed}
+			<span class="worse">The simulator couldn't load. Reload the page to try again.</span>
+		{/if}
 		{#if result}
 			<span class="cycles">
 				{#if change !== 0}
@@ -40,7 +46,7 @@
 					</span>
 				{/if}
 			</span>
-			{#if result.truncated}
+			{#if status?.kind === 'running'}
 				<span class="worse">
 					Stopped:
 					{#if endless}
@@ -49,19 +55,27 @@
 						too long to show in full.
 					{/if}
 				</span>
+			{:else if status?.kind === 'fault'}
+				<span class="worse">
+					Stopped{status.line ? ` on line ${status.line}` : ''}: {status.message}.
+				</span>
+			{:else if status?.kind === 'needs_input'}
+				<span class="worse"
+					>Stopped: it wants to read something, and there is no input.</span
+				>
 			{:else}
-				<span>{plural(completed, 'instruction')}</span>
-				{#if completed > 0}
+				<span>{plural(result.completed, 'instruction')}</span>
+				{#if result.completed > 0}
 					<span data-tip="Cycles per instruction"
-						>CPI {(result.totalCycles / completed).toFixed(2)}</span
+						>CPI {(result.totalCycles / result.completed).toFixed(2)}</span
 					>
 				{/if}
 			{/if}
-			<span>{plural(result.hazards.length, 'cycle')} stalled</span>
-			{#if result.predictions.length > 0}
+			<span>{plural(result.stalledCycles, 'cycle')} stalled</span>
+			{#if result.guesses.total > 0}
 				<span>
-					{result.mispredictions} of {plural(
-						result.predictions.length,
+					{result.guesses.wrong} of {plural(
+						result.guesses.total,
 						'branch guess',
 						'branch guesses'
 					)}

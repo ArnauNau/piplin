@@ -1,8 +1,17 @@
-import { type Config, type RegisterFile, createDefaultRegisters, defaultConfig } from './types';
+import { type Config, type RegisterFile, defaultConfig } from './types';
+import { normalizeRegister } from './registers';
 
 export const MAX_LATENCY = 20;
 
-/** The settings in a form that can be stored or sent. The initial memory cannot be set yet. */
+export const MIN_VALUE = -(2 ** 31);
+export const MAX_VALUE = 2 ** 32 - 1;
+
+/** Any 32 bits, read with or without sign. */
+function isRegisterValue(value: unknown): value is number {
+	return Number.isInteger(value) && Number(value) >= MIN_VALUE && Number(value) <= MAX_VALUE;
+}
+
+/** The settings in a form that can be stored or sent. */
 export interface SavedConfig {
 	alu: number;
 	mul: number;
@@ -12,7 +21,7 @@ export interface SavedConfig {
 	predictor: Config['branchPredictor'];
 	firstGuess: Config['predictorInitial'];
 	transparency: boolean;
-	registers: Record<string, number>; // only those that don't start at 0
+	registers: Record<string, number>;
 }
 
 export function saveConfig(config: Config): SavedConfig {
@@ -22,9 +31,7 @@ export function saveConfig(config: Config): SavedConfig {
 		predictor: config.branchPredictor,
 		firstGuess: config.predictorInitial,
 		transparency: config.regFileTransparency,
-		registers: Object.fromEntries(
-			Object.entries(config.initialRegisters).filter(([, value]) => value !== 0)
-		)
+		registers: config.initialRegisters
 	};
 }
 
@@ -41,12 +48,11 @@ export function loadConfig(saved: unknown): Config {
 	const flag = (value: unknown, fallback: boolean) =>
 		typeof value === 'boolean' ? value : fallback;
 
-	const registers: RegisterFile = createDefaultRegisters();
+	const registers: RegisterFile = {};
 	if (typeof s.registers === 'object' && s.registers !== null) {
 		for (const [name, value] of Object.entries(s.registers)) {
-			if (name !== '$0' && Object.hasOwn(registers, name) && Number.isSafeInteger(value)) {
-				registers[name] = value;
-			}
+			const reg = normalizeRegister(name);
+			if (reg && reg !== '$0' && isRegisterValue(value)) registers[reg] = value;
 		}
 	}
 

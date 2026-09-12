@@ -12,17 +12,14 @@ interface Loop {
 	passes: Pass[]; // since it was last entered
 }
 
-/** A loop is what lies between a label and the last branch that goes back to it. */
+/** A loop is what lies between an instruction and the last one that jumps back to it. */
 function findLoops(instructions: Instruction[]): Loop[] {
-	const labels = new Map<string, number>();
-	instructions.forEach((instr, index) => {
-		for (const label of instr.label?.split(': ') ?? []) labels.set(label, index);
-	});
-
 	const ends = new Map<number, number>();
 	instructions.forEach((instr, index) => {
-		const target = instr.targetLabel === undefined ? undefined : labels.get(instr.targetLabel);
-		if (target !== undefined && target <= index) ends.set(target, index);
+		const isCall = instr.writes.length > 0;
+		if (instr.target !== undefined && !isCall && instr.target <= index) {
+			ends.set(instr.target, index);
+		}
 	});
 	return [...ends].map(([start, end]) => ({ start, end, passes: [] }));
 }

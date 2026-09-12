@@ -1,8 +1,10 @@
-import type { Config, Instruction, ParseError, SimulationResult } from './types';
+import type { Config, Instruction, Remark, SimulationResult } from './types';
 import { defaultConfig } from './types';
-import { parseProgram } from './parser';
-import { simulatePipeline } from './simulator/pipeline';
+import type { Run, Simulator } from './engine/mips';
+import { simulate as runProgram, toResult } from './engine/simulate';
 import { buildGrid, type GridModel } from './grid';
+import { registerNames } from './registers';
+import { scratchRemarks } from './remarks';
 import { DEFAULT_CODE, isExample } from './examples';
 import { sameConfig } from './config';
 import { storage } from './storage';
@@ -16,6 +18,20 @@ export interface Simulation {
 	registerNames: Map<string, string>;
 	result: SimulationResult;
 	grid: GridModel;
+	remarks: Remark[]; // about a program that works
+}
+
+function toSimulation(run: Run, source: string): Simulation | null {
+	if (run.program.instructions.length === 0) return null;
+	const result = toResult(run, source);
+	const { instructions } = result;
+	return {
+		instructions,
+		registerNames: registerNames(source),
+		result,
+		grid: buildGrid(result),
+		remarks: scratchRemarks(instructions, source)
+	};
 }
 
 function createAppState() {
@@ -23,7 +39,7 @@ function createAppState() {
 	// Raw state: these are replaced, never changed in place. Making thousands of cells
 	// deeply reactive is what used to freeze the page.
 	let config = $state.raw<Config>(defaultConfig());
-	let errors = $state.raw<ParseError[]>([]);
+	let errors = $state.raw<Remark[]>([]);
 	let simulation = $state.raw<Simulation | null>(null);
 
 	// Cycles before the last changed setting, to show what the change did
@@ -37,34 +53,20 @@ function createAppState() {
 	// Called when the program or its settings change, so that an old link leaves the address
 	let onEdit: (() => void) | null = null;
 
-	let simulatedProgram = '';
-	let simulatedConfig: Config | null = null;
+	// It takes a moment to arrive. Until then the page shows what it came with
+	let engine: Simulator | null = null;
+	let engineFailed = $state(false);
 
 	function simulate() {
-		const parsed = parseProgram(code);
-		errors = parsed.errors;
-
-		// The last valid grid stays on screen while a line is half written
-		if (parsed.errors.length > 0) return;
-
-		const { instructions, labels, registerNames } = parsed;
-		if (instructions.length === 0) {
-			simulation = null;
-			simulatedProgram = '';
+		if (!engine) return;
+		const outcome = runProgram(engine, code, config);
+		if ('errors' in outcome) {
+			// The last valid grid stays on screen while a line is half written
+			errors = outcome.errors;
 			return;
 		}
-
-		// Comments and blank lines move the instructions but don't change what they do
-		const program = JSON.stringify(instructions.map((instr) => ({ ...instr, line: 0 })));
-		if (simulation && program === simulatedProgram && config === simulatedConfig) {
-			simulation = { ...simulation, instructions, registerNames };
-			return;
-		}
-		simulatedProgram = program;
-		simulatedConfig = config;
-
-		const result = simulatePipeline(instructions, labels, config);
-		simulation = { instructions, registerNames, result, grid: buildGrid(instructions, result) };
+		errors = [];
+		simulation = toSimulation(outcome.run, code);
 	}
 
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -94,8 +96,6 @@ function createAppState() {
 		return true;
 	}
 
-	simulate();
-
 	return {
 		get code() {
 			return code;
@@ -117,6 +117,9 @@ function createAppState() {
 		get simulation() {
 			return simulation;
 		},
+		get engineFailed() {
+			return engineFailed;
+		},
 		get cyclesBefore() {
 			return cyclesBefore;
 		},
@@ -130,6 +133,21 @@ function createAppState() {
 		},
 		get sharedNotice() {
 			return sharedNotice;
+		},
+
+		/** Shows the default program from a run made beforehand, when the page was built. */
+		begin(run: Run) {
+			if (!engine && code === DEFAULT_CODE) simulation = toSimulation(run, code);
+		},
+
+		/** From here on, the page can run programs. */
+		connect(simulator: Simulator) {
+			engine = simulator;
+			simulate();
+		},
+
+		failToConnect() {
+			engineFailed = true;
 		},
 
 		/** Changes one setting. Several changes in a row to the same one count as one. */

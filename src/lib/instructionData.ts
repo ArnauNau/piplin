@@ -189,8 +189,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 		name: 'LB',
 		type: 'I',
 		format: 'LB rd, offset(rs1)',
-		description:
-			'Loads from memory at address rs1 + offset into rd. The timing is that of a byte load, but the whole stored value is read.',
+		description: 'Loads a byte from memory at address rs1 + offset into rd, keeping its sign.',
 		operation: 'R[rd] ← Mem[R[rs1] + offset]',
 		operands: [
 			{ name: 'rd', desc: 'Destination register' },
@@ -204,7 +203,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 		type: 'I',
 		format: 'LH rd, offset(rs1)',
 		description:
-			'Loads from memory at address rs1 + offset into rd. The timing is that of a half-word load, but the whole stored value is read.',
+			'Loads a half-word (two bytes) from memory at address rs1 + offset into rd, keeping its sign.',
 		operation: 'R[rd] ← Mem[R[rs1] + offset]',
 		operands: [
 			{ name: 'rd', desc: 'Destination register' },
@@ -230,8 +229,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 		name: 'SB',
 		type: 'I',
 		format: 'SB rs2, offset(rs1)',
-		description:
-			'Stores rs2 into memory at address rs1 + offset. The timing is that of a byte store, but the whole value is stored.',
+		description: 'Stores the low byte of rs2 into memory at address rs1 + offset.',
 		operation: 'Mem[R[rs1] + offset] ← R[rs2]',
 		operands: [
 			{ name: 'rs2', desc: 'Source register (value to store)' },
@@ -245,7 +243,7 @@ export const instructionDocs: Record<string, InstructionDoc> = {
 		type: 'I',
 		format: 'SH rs2, offset(rs1)',
 		description:
-			'Stores rs2 into memory at address rs1 + offset. The timing is that of a half-word store, but the whole value is stored.',
+			'Stores the low half-word (two bytes) of rs2 into memory at address rs1 + offset.',
 		operation: 'Mem[R[rs1] + offset] ← R[rs2]',
 		operands: [
 			{ name: 'rs2', desc: 'Source register (value to store)' },

@@ -26,8 +26,6 @@ Piplin supports a subset of the MIPS instruction set:
 | **Branch**          | `BEQ`, `BNE`, `BLT`, `BGE`                     |
 | **Special**         | `NOP`                                          |
 
-The byte and half-word loads and stores have the right timing, but move the whole value.
-
 Registers can be written as `$8` or `$t0`.
 
 ## Configuration
@@ -43,6 +41,7 @@ The settings are above the grid:
 
 - **Language**: TypeScript
 - **Framework**: Svelte
+- **Simulator**: written in Zig and compiled to WebAssembly. `src/lib/engine/mips.ts` and `mips.wasm` come from that project, and aren't edited here
 - **Editor**: CodeMirror
 - **Tooling**: Vite, Prettier, ESLint.
 - **Package Manager / Test Runner**: [Bun](https://bun.sh)

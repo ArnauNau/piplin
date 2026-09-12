@@ -1,110 +1,116 @@
+import type { Instruction as EngineInstruction, Status } from './engine/mips';
+
 export type StageName = 'F' | 'D' | 'E' | 'M' | 'W';
 
-export type InstructionType = 'alu' | 'load' | 'store' | 'branch' | 'nop';
-
-//unique identifier for each instruction execution (supports loops where same instruction runs multiple times)
+/** Counts the executions in the order they were fetched. A loop gives a new one in every pass. */
 export type ExecutionId = number;
-
-export type AluOp = 'add' | 'sub' | 'mul' | 'and' | 'or' | 'xor' | 'slt';
-
-export type HazardType = 'structural' | 'raw' | 'control';
 
 export type BranchPredictorType = 'none' | '1bit' | '2bit';
 
+/** Register values by canonical name: $0 to $31, HI and LO. They are signed. */
+export type RegisterFile = Record<string, number>;
+
+/** An instruction as the processor runs it. One line of the program can become several. */
 export interface Instruction {
-	raw: string;
 	index: number;
-	opcode: string;
-	type: InstructionType;
-	rd?: string; // destination register
-	rs1?: string; // source register 1
-	rs2?: string; // source register 2
-	imm?: number; // immediate value
-	aluOp?: AluOp; // for determining ALU latency
-	targetLabel?: string; // branch target label
-	label?: string; // label defined at this instruction
 	line: number; // 1-based line in the source text
-}
-
-export interface CycleEntry {
-	stage: StageName | 'stall' | 'bubble';
-	cycleInStage?: number; // for multi-cycle stages: which cycle (1, 2, 3...)
-	totalCycles?: number; // for multi-cycle stages: total cycles in this stage
-	hazardType?: HazardType;
-	forwardingFrom?: ForwardingInfo[];
-	flushed?: boolean; // true if flushed due to misprediction
-}
-
-export interface HazardInfo {
-	type: HazardType;
-	cycle: number;
-	executionId: ExecutionId;
-	description: string;
-	dependsOnExecution?: ExecutionId; // execution ID of instruction causing hazard
-	register?: string; // register involved in RAW hazard
+	raw: string; // as the program writes it, if the line is only this instruction
+	opcode: string; // the name to show, written like the rest of the program
+	name: string; // canonical name, in lower case
+	kind: EngineInstruction['kind'];
+	unit?: EngineInstruction['unit'];
+	reads: [string | null, string | null];
+	writes: string[];
+	immediate?: number;
+	target?: number; // index of the instruction that a branch or a jump goes to
+	label?: string; // labels defined at this instruction
+	partOf?: string; // name of the instruction in the source, if it became several
 }
 
 export interface ForwardingInfo {
 	fromExecution: ExecutionId;
-	fromStage: 'E' | 'M';
-	toStage: 'E';
+	fromStage: 'E' | 'M'; // the stage that had just worked out the value
 	register: string;
 	value: number;
 }
 
-export interface BranchPrediction {
-	executionId: ExecutionId;
-	predicted: boolean; // true = taken, false = not taken
-	actual: boolean; // true = taken, false = not taken
-	correct: boolean;
-	flushCycles: number; // cycles lost due to misprediction
+/** What an instruction does in one cycle. */
+export interface CycleEntry {
+	stage: StageName | 'stall';
+	cycleInStage?: number; // for multi-cycle stages: which cycle (1, 2, 3...)
+	totalCycles?: number; // for multi-cycle stages: total cycles in this stage
+	forwardingFrom?: ForwardingInfo[]; // only in the first cycle of execute
+	flushed?: boolean; // should not have been fetched
+	wait?: Wait; // why it stays where it is
 }
 
-//register file change, written in the W stage of the given cycle
-export interface RegisterWrite {
-	cycle: number;
-	executionId: ExecutionId;
-	register: string;
-	value: number;
-}
+export type Wait =
+	| {
+			kind: 'data';
+			by: ExecutionId;
+			register: string;
+			reason: 'loading' | 'computing' | 'no_forwarding';
+	  }
+	| { kind: 'occupied'; by: ExecutionId } // the next stage is taken
+	| { kind: 'system_call'; by: ExecutionId };
 
-//memory read or written at the end of the M stage, in the given cycle
 export interface MemoryAccess {
-	cycle: number;
-	executionId: ExecutionId;
 	kind: 'load' | 'store';
 	address: number;
+	size: number; // in bytes
 	value: number;
 }
 
-export interface RegisterFile {
-	[register: string]: number;
+export interface Guess {
+	taken: boolean;
+	right: boolean;
 }
 
-export function createDefaultRegisters(): RegisterFile {
-	const regs: RegisterFile = {};
-	for (let i = 0; i < 32; i++) {
-		regs[`$${i}`] = 0;
-	}
-	return regs;
-}
-
-export interface Memory {
-	get(address: number): number | undefined;
-	set(address: number, value: number): void;
-	entries(): IterableIterator<[number, number]>;
-}
-
+/** One execution of an instruction, with everything it did. */
 export interface ExecutionInstance {
 	executionId: ExecutionId;
 	instruction: Instruction;
-	timeline: CycleEntry[];
-	label?: string;
-	iteration: number; // which time this instruction was fetched (0-indexed)
+	start: number; // cycle of the first entry, from 1
+	timeline: CycleEntry[]; // one entry per cycle, without gaps
+	operands?: [number, number]; // what it worked with, in the order of `reads`
+	access?: MemoryAccess;
+	writes: { register: string; value: number }[];
+	guess?: Guess; // for branches
+	discardedBy?: ExecutionId;
 }
 
-//backward compatibility alias
-export type TraceEntry = ExecutionInstance;
+export interface RegisterWrite {
+	cycle: number;
+	register: string;
+	value: number;
+}
+
+export interface MemoryWrite {
+	cycle: number;
+	address: number;
+	bytes: number[];
+}
+
+/** A stretch of memory that has contents before the first cycle, from `.data`. */
+export interface Data {
+	address: number;
+	bytes: Uint8Array;
+}
+
+export interface SimulationResult {
+	instructions: Instruction[];
+	trace: ExecutionInstance[]; // the position of each one is its id
+	totalCycles: number;
+	completed: number; // instructions that got to the end
+	stalledCycles: number; // cycles in which decode could not go on
+	guesses: { total: number; wrong: number };
+	start: RegisterFile; // registers before the first cycle
+	registerWrites: RegisterWrite[]; // in cycle order
+	data: Data;
+	memoryWrites: MemoryWrite[]; // in cycle order
+	accesses: { cycle: number; address: number; size: number }[]; // loads and stores, in cycle order
+	status: Status;
+}
 
 export interface Config {
 	latencies: {
@@ -118,8 +124,7 @@ export interface Config {
 	};
 	branchPredictor: BranchPredictorType;
 	predictorInitial: 'taken' | 'not-taken';
-	initialRegisters: RegisterFile;
-	initialMemory: Memory;
+	initialRegisters: RegisterFile; // only those that the user has set
 	regFileTransparency: boolean; //true = allow simultaneous / split-cycle, false = wait for WB
 }
 
@@ -136,36 +141,15 @@ export function defaultConfig(): Config {
 		},
 		branchPredictor: 'none',
 		predictorInitial: 'not-taken',
-		initialRegisters: createDefaultRegisters(),
-		initialMemory: new Map(),
+		initialRegisters: {},
 		regFileTransparency: false
 	};
 }
 
-export interface ParseResult {
-	instructions: Instruction[];
-	labels: Map<string, number>;
-	errors: ParseError[];
-	registerNames: Map<string, string>; // $8 -> $t0, when the program writes it that way
-}
-
-export interface ParseError {
+/** Something wrong in the program, or worth knowing about it. */
+export interface Remark {
 	line: number; // 1-based
-	from: number; // first column of the faulty text, 0-based
-	to: number; // column after the faulty text
+	from: number; // first column of the text it is about, 0-based
+	to: number; // column after that text
 	message: string;
-}
-
-export interface SimulationResult {
-	trace: ExecutionInstance[];
-	instanceMap: Map<ExecutionId, ExecutionInstance>;
-	totalCycles: number;
-	hazards: HazardInfo[];
-	predictions: BranchPrediction[];
-	mispredictions: number;
-	registerWrites: RegisterWrite[]; // in cycle order
-	memoryAccesses: MemoryAccess[]; // in cycle order
-	truncated: boolean; // true = stopped at the cycle limit before the program ended
-	finalRegisters: RegisterFile;
-	finalMemory: Memory;
 }

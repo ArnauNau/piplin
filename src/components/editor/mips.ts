@@ -9,7 +9,7 @@ import {
 } from '@codemirror/autocomplete';
 import { keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { commentStart } from '$lib/parser';
+import { commentStart } from '$lib/source';
 import { instructionDocs } from '$lib/instructionData';
 
 const language = StreamLanguage.define<{ seenOpcode: boolean }>({

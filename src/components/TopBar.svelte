@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
 	import { EXAMPLES } from '$lib/examples';
-	import { commentStart } from '$lib/parser';
+	import { commentStart } from '$lib/source';
 	import Popover from './controls/Popover.svelte';
 
 	let {

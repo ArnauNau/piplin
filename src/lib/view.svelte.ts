@@ -1,7 +1,8 @@
-import type { ExecutionId } from './types';
+import type { ExecutionId, Instruction } from './types';
 import { cellAt, type Cell } from './grid';
 import { getAppState } from './stores.svelte';
 import { explainCell, type Explanation } from './explain';
+import { instructionDocs } from './instructionData';
 
 /**
  * A place in the grid. With row and cycle it is a cell (maybe an empty one), with only a cycle
@@ -17,6 +18,11 @@ export interface Spot {
 export interface Topic {
 	op: string;
 	row: number | null; // the instruction of the program it comes from, if any
+}
+
+/** The name that an instruction has in the docs, which is the one in the source. */
+export function docName(instr: Instruction): string {
+	return (instr.partOf ?? instr.opcode).toUpperCase();
 }
 
 function sameSpot(a: Spot | null, b: Spot | null): boolean {
@@ -49,7 +55,7 @@ function createView() {
 	const explanation = $derived.by((): Explanation | null => {
 		if (!cell || !app.simulation) return null;
 		const { result } = app.simulation;
-		return explainCell(result, app.config.initialRegisters, cell.exec, cell.cycle);
+		return explainCell(result, cell.exec, cell.cycle);
 	});
 
 	const caretRow = $derived.by((): number | null => {
@@ -62,18 +68,20 @@ function createView() {
 	const topic = $derived.by((): Topic => {
 		const instructions = app.simulation?.instructions;
 		if (asked) {
+			const instr = asked.row === null ? undefined : instructions?.[asked.row];
 			const isHere =
-				asked.row !== null &&
+				instr !== undefined &&
 				asked.program === app.programsOpened &&
-				instructions?.[asked.row]?.opcode === asked.op;
+				docName(instr) === asked.op;
 			if (isHere || asked.row === null) return asked;
 			if (asked.program === app.programsOpened) return { op: asked.op, row: null };
 		}
-		return instructions ? { op: instructions[0].opcode, row: 0 } : { op: 'ADD', row: null };
+		const first = instructions?.find((instr) => docName(instr) in instructionDocs);
+		return first ? { op: docName(first), row: first.index } : { op: 'ADD', row: null };
 	});
 
 	function learn(op: string, row: number | null = null) {
-		asked = { op, row, program: app.programsOpened };
+		if (op in instructionDocs) asked = { op, row, program: app.programsOpened };
 	}
 
 	return {
@@ -116,7 +124,7 @@ function createView() {
 		pin(next: Spot | null) {
 			pinned = next;
 			const instr = next?.row != null ? app.simulation?.instructions[next.row] : undefined;
-			if (instr) learn(instr.opcode, instr.index);
+			if (instr) learn(docName(instr), instr.index);
 		},
 		clear() {
 			hovered = null;

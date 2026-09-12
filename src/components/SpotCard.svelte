@@ -9,7 +9,7 @@
 
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
-	import { getView } from '$lib/view.svelte';
+	import { docName, getView } from '$lib/view.svelte';
 	import { summarizeStalls } from '$lib/explain';
 	import { instructionDocs } from '$lib/instructionData';
 	import Parts from './Parts.svelte';
@@ -72,7 +72,7 @@
 			? null
 			: (app.simulation?.instructions[view.spot.row] ?? null)
 	);
-	const doc = $derived(instr ? instructionDocs[instr.opcode] : null);
+	const doc = $derived(instr ? instructionDocs[docName(instr)] : null);
 	const stalls = $derived(
 		instr && !view.cell && app.simulation
 			? summarizeStalls(app.simulation.result, instr.index)

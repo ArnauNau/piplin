@@ -1,10 +1,4 @@
-import type {
-	CycleEntry,
-	ExecutionId,
-	ExecutionInstance,
-	Instruction,
-	SimulationResult
-} from './types';
+import type { CycleEntry, ExecutionId, Instruction, SimulationResult } from './types';
 import { numberPasses, type Pass } from './loops';
 
 // Size in pixels of one cell, gap included
@@ -53,7 +47,6 @@ export interface GridModel {
 	rows: Row[];
 	cycles: number;
 	height: number;
-	completed: number; // instructions that got to the end
 	runs: Run[]; // in the order they start
 	passStarts: Run[]; // the first run of each pass through a loop
 }
@@ -68,18 +61,7 @@ function cellText(entry: CycleEntry): string {
 
 function cellKind(entry: CycleEntry): CellKind {
 	if (entry.stage === 'stall') return 'stall';
-	if (entry.flushed || entry.stage === 'bubble') return 'flush';
-	return entry.stage;
-}
-
-/** Where an instance is in the grid: its first cycle, and the cycle after its last. */
-function span(instance: ExecutionInstance, from: number): [number, number] {
-	const { timeline } = instance;
-	let start = from;
-	while (start < timeline.length && timeline[start].stage === 'bubble') start++;
-	let end = start;
-	while (end < timeline.length && timeline[end] && timeline[end].stage !== 'bubble') end++;
-	return [start, end];
+	return entry.flushed ? 'flush' : entry.stage;
 }
 
 /** Lines a row needs so that its runs don't overlap. The runs come in the order they start. */
@@ -108,7 +90,8 @@ function assignLanes(runs: Run[], lanes: number): void {
 }
 
 /** Lays out the result once, so that drawing only has to look up the cells in view. */
-export function buildGrid(instructions: Instruction[], result: SimulationResult): GridModel {
+export function buildGrid(result: SimulationResult): GridModel {
+	const { instructions } = result;
 	const rows: Row[] = instructions.map((instr, index) => ({
 		instr,
 		index,
@@ -121,31 +104,20 @@ export function buildGrid(instructions: Instruction[], result: SimulationResult)
 	const runs: Run[] = [];
 	const runsByRow: Run[][] = instructions.map(() => []);
 	const executed: { exec: ExecutionId; index: number }[] = [];
-	let searchFrom = 0;
 	let cycles = result.totalCycles;
-	let completed = 0;
 
-	for (const instance of result.trace) {
-		const row = instance.instruction.index;
-		if (!rows[row]) continue;
-
-		// instances are in fetch order, so none starts before the previous one
-		const [start, end] = span(instance, searchFrom);
-		if (start === end) continue;
-		searchFrom = start;
+	for (const { executionId: exec, instruction, start, timeline } of result.trace) {
+		const row = instruction.index;
+		const end = start + timeline.length - 1;
 		cycles = Math.max(cycles, end);
+		if (!timeline[timeline.length - 1].flushed) executed.push({ exec, index: row });
 
-		const exec = instance.executionId;
-		const lastKind = cellKind(instance.timeline[end - 1]);
-		if (lastKind === 'W') completed++;
-		if (lastKind !== 'flush') executed.push({ exec, index: row });
-
-		const run: Run = { exec, row, lane: 0, start: start + 1, end };
+		const run: Run = { exec, row, lane: 0, start, end };
 		runs.push(run);
 		runsByRow[row].push(run);
 	}
 
-	const passes = numberPasses(instructions, executed, result.truncated);
+	const passes = numberPasses(instructions, executed, result.status.kind === 'running');
 	for (const run of runs) run.pass = passes.get(run.exec);
 
 	let y = 0;
@@ -164,10 +136,10 @@ export function buildGrid(instructions: Instruction[], result: SimulationResult)
 
 	for (const run of runs) {
 		const { cells } = rows[run.row];
-		const timeline = result.instanceMap.get(run.exec)?.timeline ?? [];
+		const { timeline } = result.trace[run.exec];
 		let forwardShown = false;
 		for (let cycle = run.start; cycle <= run.end; cycle++) {
-			const entry = timeline[cycle - 1];
+			const entry = timeline[cycle - run.start];
 			const forwarded: boolean = !forwardShown && (entry.forwardingFrom?.length ?? 0) > 0;
 			forwardShown ||= forwarded;
 			const cell: Cell = {
@@ -196,7 +168,7 @@ export function buildGrid(instructions: Instruction[], result: SimulationResult)
 		return true;
 	});
 
-	return { rows, cycles, height: y, completed, runs, passStarts };
+	return { rows, cycles, height: y, runs, passStarts };
 }
 
 export function cellAt(

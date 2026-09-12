@@ -1,24 +1,20 @@
 import { describe, it, expect } from 'bun:test';
-import { parseProgram } from './parser';
-import { simulatePipeline } from './simulator/pipeline';
-import { defaultConfig, type Config } from './types';
+import { run as runEngine } from './engine/testing';
+import type { Config } from './types';
 import { buildGrid, cellAt, cellsInView } from './grid';
-import { explainCell, registersAfter, summarizeStalls, type Part } from './explain';
+import { explainCell, memoryAfter, registersAfter, summarizeStalls, type Part } from './explain';
 import { EXAMPLES } from './examples';
 
 function run(code: string, updates: Partial<Config> = {}) {
-	const { instructions, labels, errors } = parseProgram(code);
-	expect(errors).toEqual([]);
-	const config = { ...defaultConfig(), ...updates };
-	const result = simulatePipeline(instructions, labels, config);
-	return { result, config, grid: buildGrid(instructions, result) };
+	const result = runEngine(code, updates);
+	return { result, grid: buildGrid(result) };
 }
 
 const text = (parts: Part[]) =>
 	parts.map((p) => (typeof p === 'string' ? p : 'reg' in p ? p.reg : p.code)).join('');
 
-function explain({ result, config }: ReturnType<typeof run>, exec: number, cycle: number) {
-	const found = explainCell(result, config.initialRegisters, exec, cycle);
+function explain({ result }: ReturnType<typeof run>, exec: number, cycle: number) {
+	const found = explainCell(result, exec, cycle);
 	return found && { ...found, text: found.lines.map(text).join(' ') };
 }
 
@@ -119,7 +115,7 @@ describe('Explanations', () => {
 							expect(sum[2] === '+' ? left + right : left * right + 0).toBe(total);
 						}
 						for (const { from } of found!.links) {
-							const source = sim.result.instanceMap.get(from.exec)!;
+							const source = sim.result.trace[from.exec];
 							expect(
 								cellAt(sim.grid, source.instruction.index, from.cycle, from.exec)
 									?.exec
@@ -137,10 +133,7 @@ describe('Grid', () => {
 		for (let seed = 1; seed <= 150; seed++) {
 			for (const updates of CONFIGS) {
 				const { result, grid } = run(randomProgram(seed), updates);
-				const expected = result.trace.reduce(
-					(n, t) => n + t.timeline.filter((e) => e.stage !== 'bubble').length,
-					0
-				);
+				const expected = result.trace.reduce((n, t) => n + t.timeline.length, 0);
 				const cells = cellsInView(grid, 1, grid.cycles, 0, grid.height);
 				expect(cells).toHaveLength(expected);
 				const places = new Set(cells.map((c) => `${c.row}/${c.lane}/${c.cycle}`));
@@ -158,32 +151,24 @@ describe('Grid', () => {
 });
 
 describe('Recorded values', () => {
-	it('add up to the final registers and memory', () => {
-		for (let seed = 1; seed <= 100; seed++) {
-			const { result, config, grid } = run(randomProgram(seed));
-			expect(result.truncated).toBe(false);
-			expect(registersAfter(result, config.initialRegisters, grid.cycles)).toEqual(
-				result.finalRegisters
-			);
-			const memory = new Map(
-				result.memoryAccesses
-					.filter((a) => a.kind === 'store')
-					.map((a) => [a.address, a.value])
-			);
-			expect(memory).toEqual(result.finalMemory as Map<number, number>);
-		}
+	it('include what .data puts in memory, before and after a store', () => {
+		const { result } = run('la $t0, x\nsb $t0, 1($t0)\n.data\nx: .word 258');
+		const { address } = result.data;
+		expect([0, 1].map((i) => memoryAfter(result, 1).get(address + i))).toEqual([2, 1]);
+		expect(memoryAfter(result, Infinity).get(address + 1)).toBe(0);
 	});
 
 	it('mark a program that never ends', () => {
-		expect(run('loop: BEQ $0, $0, loop').result.truncated).toBe(true);
+		expect(run('loop: BEQ $0, $0, loop').result.status.kind).toBe('running');
 	});
 
 	it('give the examples the results their comments promise', () => {
 		const final = (id: string) =>
-			run(EXAMPLES.find((e) => e.id === id)!.code).result.finalRegisters;
+			registersAfter(run(EXAMPLES.find((e) => e.id === id)!.code).result, Infinity);
 		expect(final('array-sum')['$2']).toBe(18);
 		expect(final('fibonacci')['$2']).toBe(13);
 		expect(final('loop')['$2']).toBe(10);
 		expect(final('load-use')['$3']).toBe(128);
+		expect(final('multiply')['$6']).toBe(42);
 	});
 });

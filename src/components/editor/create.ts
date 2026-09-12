@@ -46,6 +46,10 @@ const theme = EditorView.theme({
 		textDecoration: 'underline wavy var(--error-color)',
 		textUnderlineOffset: '3px'
 	},
+	'.cm-warning': {
+		textDecoration: 'underline wavy var(--worse)',
+		textUnderlineOffset: '3px'
+	},
 	'.cm-line.cm-error-line': { backgroundColor: 'var(--error-bg)' },
 	'.cm-tooltip': {
 		backgroundColor: 'var(--bg-tertiary)',

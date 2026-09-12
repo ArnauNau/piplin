@@ -82,7 +82,7 @@
 		const { result } = app.simulation ?? {};
 		if (!grid || !result || !view.explanation) return [];
 		return view.explanation.links.flatMap(({ from, kind }) => {
-			const row = result.instanceMap.get(from.exec)?.instruction.index;
+			const row = result.trace[from.exec]?.instruction.index;
 			const cell = row === undefined ? undefined : cellAt(grid, row, from.cycle, from.exec);
 			return cell
 				? [{ x: xOf(cell.cycle), y: cellTop(grid, cell), row: cell.row, kind }]

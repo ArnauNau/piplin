@@ -1,15 +1,9 @@
 import { describe, it, expect } from 'bun:test';
-import { parseProgram } from './parser';
-import { simulatePipeline } from './simulator/pipeline';
-import { defaultConfig, type Config } from './types';
+import { run } from './engine/testing';
+import type { Config } from './types';
 import { buildGrid } from './grid';
 
-function layOut(code: string, updates: Partial<Config> = {}) {
-	const { instructions, labels, errors } = parseProgram(code);
-	expect(errors).toEqual([]);
-	const result = simulatePipeline(instructions, labels, { ...defaultConfig(), ...updates });
-	return buildGrid(instructions, result);
-}
+const layOut = (code: string, updates: Partial<Config> = {}) => buildGrid(run(code, updates));
 
 /** Passes of a row as text, with - for the discarded or unnumbered ones. */
 const passesOf = (grid: ReturnType<typeof layOut>, row: number) =>
@@ -73,12 +67,15 @@ BNE $1, $0, loop`);
 		const straight = layOut('ADDI $1, $0, 3\nADDI $2, $0, 3');
 		expect(straight.runs.some((run) => run.afterRun || run.beforeRun)).toBe(false);
 
-		const grid = layOut(COUNTDOWN);
-		const [one, two, three] = grid.runs.filter((run) => run.row === 1);
-		expect(two.start).toBeGreaterThan(one.end + 1);
-		expect([one.beforeRun, two.afterRun]).toEqual([undefined, undefined]);
-		expect(three.start).toBe(two.end + 1);
-		expect([two.beforeRun, three.afterRun]).toEqual([true, true]);
+		const apart = layOut(COUNTDOWN.replace('BNE', 'NOP\nNOP\nBNE'));
+		expect(apart.runs.some((run) => run.row === 1 && (run.afterRun || run.beforeRun))).toBe(
+			false
+		);
+
+		const [one, two, three] = layOut(COUNTDOWN).runs.filter((run) => run.row === 1);
+		expect(two.start).toBe(one.end + 1);
+		expect([one.afterRun, one.beforeRun]).toEqual([undefined, true]);
+		expect([two.afterRun, three.afterRun]).toEqual([true, true]);
 		expect(three.beforeRun).toBeUndefined();
 	});
 

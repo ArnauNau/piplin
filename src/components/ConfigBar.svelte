@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
-	import { MAX_LATENCY } from '$lib/config';
-	import { getSourceRegisters, getDestRegister } from '$lib/simulator/hazards';
+	import { MAX_LATENCY, MAX_VALUE, MIN_VALUE } from '$lib/config';
+	import { registerOrder } from '$lib/registers';
 	import type { Config } from '$lib/types';
 	import NumberField from './controls/NumberField.svelte';
 	import Switch from './controls/Switch.svelte';
@@ -18,9 +18,9 @@
 
 	const registers = $derived.by(() => {
 		const used = (app.simulation?.instructions ?? [])
-			.flatMap((instr) => [...getSourceRegisters(instr), getDestRegister(instr)])
-			.filter((reg) => reg !== null);
-		return [...new Set(used)].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+			.flatMap((instr) => [...instr.reads, ...instr.writes])
+			.filter((reg) => reg !== null && reg !== '$0' && reg !== 'HI' && reg !== 'LO');
+		return [...new Set(used as string[])].sort((a, b) => registerOrder(a) - registerOrder(b));
 	});
 
 	function setForwarding(path: keyof Config['forwarding'], on: boolean) {
@@ -113,7 +113,11 @@
 						<span>{app.simulation?.registerNames.get(reg) ?? reg}</span>
 						<NumberField
 							label="Start value of {reg}"
-							value={app.config.initialRegisters[reg] ?? 0}
+							min={MIN_VALUE}
+							max={MAX_VALUE}
+							value={app.config.initialRegisters[reg] ??
+								app.simulation?.result.start[reg] ??
+								0}
 							onchange={(value) =>
 								app.updateConfig(`start ${reg}`, {
 									initialRegisters: {

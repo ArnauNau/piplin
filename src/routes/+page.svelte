@@ -1,11 +1,14 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getAppState } from '$lib/stores.svelte';
 	import { fromHash, toHash } from '$lib/share';
 	import { storage } from '$lib/storage';
+	import { loadSimulator } from '$lib/engine/mips';
+	import wasm from '$lib/engine/mips.wasm?url';
+	import type { PageProps } from './$types';
 	import TopBar from '../components/TopBar.svelte';
 	import InstructionEditor from '../components/InstructionEditor.svelte';
 	import ConfigBar from '../components/ConfigBar.svelte';
@@ -22,7 +25,10 @@
 	const EDITOR = { usual: 340, min: 220, max: 720 };
 	const DOCS = { usual: 360, min: 280, max: 640 };
 
+	let { data }: PageProps = $props();
+
 	const app = getAppState();
+	app.begin(untrack(() => data.run));
 
 	// Phones are for looking at programs, so the editor isn't even loaded there.
 	// The same condition is in the styles of this page.
@@ -56,7 +62,10 @@
 			// The link no longer describes what is on the page
 			if (location.hash) replaceState(resolve('/'), {});
 		});
-		tick().then(() => document.documentElement.classList.remove('restoring'));
+		loadSimulator(fetch(wasm))
+			.then(app.connect, app.failToConnect)
+			.then(tick)
+			.then(() => document.documentElement.classList.remove('restoring'));
 	});
 
 	function openLink() {
@@ -90,6 +99,7 @@
 <svelte:document onvisibilitychange={() => document.hidden && app.flush()} />
 
 <svelte:head>
+	<link rel="preload" href={wasm} as="fetch" type="application/wasm" crossorigin="anonymous" />
 	<title>Piplin: MIPS pipeline visualizer</title>
 	<meta
 		name="description"
