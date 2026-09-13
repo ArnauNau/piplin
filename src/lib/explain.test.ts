@@ -61,6 +61,15 @@ describe('Explanations', () => {
 		expect(explain(sim, 1, 3)?.text).toBe('Waits for $1: ADDI writes it in cycle 5.');
 	});
 
+	it('say who is in the way of what cannot be decoded', () => {
+		const sim = run('LW $1, 0($2)\nADD $3, $1, $4\nNOP');
+		for (const cycle of [4, 5]) {
+			const behind = explain(sim, 2, cycle);
+			expect(behind?.text).toBe('Waits: ADD is still in decode.');
+			expect(behind?.links[0].from).toEqual({ exec: 1, cycle });
+		}
+	});
+
 	it('show the calculation with forwarded values', () => {
 		const sim = run('ADDI $1, $0, 10\nADDI $2, $1, -3');
 		const execute = explain(sim, 1, 4);

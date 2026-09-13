@@ -52,6 +52,14 @@ describe('Hazards', () => {
 	});
 });
 
+describe('Waits', () => {
+	it('are drawn between fetch and decode, also behind the one that waits', () => {
+		const { trace, stalledCycles } = run('LW $1, 0($2)\nADD $3, $1, $4\nNOP\nNOP');
+		expect(trace.map(drawn)).toEqual(['FDEMMW', '.F**DEMW', '..F**DEMW', '.....FDEMW']);
+		expect(stalledCycles).toBe(2);
+	});
+});
+
 describe('Branches', () => {
 	const code = (other: number) => `ADDI $1, $0, 5
 ADDI $2, $0, ${other}

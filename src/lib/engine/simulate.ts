@@ -140,15 +140,17 @@ export function toResult(run: Run, source: string): SimulationResult {
 
 	run.cycles.forEach((state, i) => {
 		const cycle = i + 1;
-		// They say why an instruction could not leave after the cycle before, so the waits of this
-		// one are in the next.
-		const waits = run.cycles[i + 1]?.waits ?? (cycle === run.cycles.length && run.nextWaits);
+		// Waits say why an instruction could not leave after the cycle before. All of them are drawn
+		// between F and D. In decode it is before the work, so the reason comes from the next cycle.
+		const next = run.cycles[i + 1]?.waits ?? (cycle === run.cycles.length && run.nextWaits);
 
 		for (const [key, stage] of STAGES) {
 			const work = state.stages[key];
 			if (!work) continue;
 			const instance = instanceOf(work, cycle);
-			const isWaiting = waits && (key === 'fetch' || key === 'decode') && waits[key];
+			const isWaiting =
+				(key === 'fetch' && state.waits?.fetch) ||
+				(key === 'decode' && next && next.decode);
 			const entry: CycleEntry = { stage: isWaiting ? 'stall' : stage };
 			if (isWaiting) {
 				entry.wait = toWait(isWaiting);
