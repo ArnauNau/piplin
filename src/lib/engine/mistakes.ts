@@ -1,5 +1,6 @@
 // The engine says what is wrong. This adds what to write instead, when it can be told.
 import type { Remark } from '../types';
+import { directives } from '../instructionData';
 import { normalizeRegister } from '../registers';
 import { splitLine } from '../source';
 import { instructions, type Mistake } from './mips';
@@ -40,6 +41,14 @@ export function explainMistake(mistake: Mistake, line: string): Remark {
 	const inCase = (text: string) => (isUpperCase ? text.toUpperCase() : text);
 	const name = opcode.text.toLowerCase();
 	const usage = instructions[name];
+
+	if (name.startsWith('.')) {
+		// One that exists was only used wrong, and the engine says how
+		if (!mistake.message.endsWith('a directive')) return plain;
+		const similar = directives.find((other) => isOneEditAway(other.name, name));
+		const hint = similar ? ` Did you mean ${similar.name}?` : '';
+		return { ...plain, message: `${opcode.text} isn't a supported directive.${hint}` };
+	}
 
 	if (!usage) {
 		const similar = Object.keys(instructions).find((other) => isOneEditAway(other, name));

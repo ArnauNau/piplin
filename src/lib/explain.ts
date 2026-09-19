@@ -51,11 +51,25 @@ const COMPARISONS: Record<string, [string, string]> = {
 
 const op = (instr: Instruction): Part => ({ code: instr.opcode });
 const reg = (name: string): Part => ({ reg: name });
-const negative = (value: number) => (value < 0 ? `(${value})` : String(value));
+const inBrackets = (text: string) => (text.startsWith('-') ? `(${text})` : text);
 
 /** Addresses of data and stack are too long to be read in decimal. */
 export function formatAddress(address: number): string {
 	return address < 0x10000 ? String(address) : `0x${address.toString(16)}`;
+}
+
+const NEAR = 0x10000;
+
+/** True for numbers that can only be a place in the data or the stack of this program. */
+function isPlace({ data, start }: SimulationResult, value: number): boolean {
+	const isNear = (place: number) => Math.abs(value - place) < NEAR;
+	return isNear(data.address) || isNear(start.$29);
+}
+
+/** A value of the program: as an address if it is one, and if not as a number with sign. */
+export function formatValue(result: SimulationResult, value: number, register?: string): string {
+	const isLink = register === '$31' && value !== 0;
+	return isLink || isPlace(result, value) ? formatAddress(value >>> 0) : String(value);
 }
 
 function entryAt(instance: ExecutionInstance | undefined, cycle: number): CycleEntry | undefined {
@@ -106,14 +120,35 @@ function list(registers: string[]): Part[] {
 	return registers.flatMap((name, i): Part[] => (i === 0 ? [reg(name)] : [' and ', reg(name)]));
 }
 
+/** Instructions about bits rather than numbers. */
+const BITWISE = /^(and|or|xor|nor|sll|srl|sra|lui)/;
+
+/** Large values are easier to read as bits when they are used as such. */
+const bits = (value: number) =>
+	value >= 0 && value < 0x10000 ? String(value) : `0x${(value >>> 0).toString(16)}`;
+
 /** The calculation of an instruction with its values, without the result. */
-function calculation(instr: Instruction, [first, second]: [number, number]): string {
+function calculation(
+	instr: Instruction,
+	operands: [number, number],
+	show: (value: number) => string
+): string {
 	const immediate = instr.immediate ?? 0;
-	const b = instr.reads[1] || instr.immediate === undefined ? second : immediate;
-	const binary = (symbol: string) => `${first} ${symbol} ${negative(b)}`;
+	const usesSecond = instr.reads[1] || instr.immediate === undefined;
+	const [first, second] = operands;
+	const b = usesSecond ? second : immediate;
+
+	// a pseudo-instruction such as LI or MOVE adds to $0, or ORs with it, only to copy the other
+	if (instr.opcode.toLowerCase() !== instr.name && /^(add|or)/.test(instr.name)) {
+		if (instr.reads[0] === '$0') return show(b);
+		if (instr.reads[1] === '$0') return show(first);
+	}
+	const logic = (symbol: string) => `${bits(first)} ${symbol} ${bits(b)}`;
+	const unsigned = (symbol: string) => `${first >>> 0} ${symbol} ${b >>> 0}`;
+	const binary = (symbol: string) => `${show(first)} ${symbol} ${inBrackets(show(b))}`;
 	// shifts take their value from the second operand, and the amount from the first or a number
 	const shift = (symbol: string) =>
-		`${second} ${symbol} ${instr.reads[0] ? first & 31 : immediate}`;
+		`${bits(second)} ${symbol} ${instr.reads[0] ? first & 31 : immediate}`;
 
 	switch (instr.name) {
 		case 'add':
@@ -126,28 +161,30 @@ function calculation(instr: Instruction, [first, second]: [number, number]): str
 			return binary('−');
 		case 'mul':
 		case 'mult':
-		case 'multu':
 			return binary('×');
+		case 'multu':
+			return unsigned('×');
 		case 'div':
-		case 'divu':
 			return binary('÷');
+		case 'divu':
+			return unsigned('÷');
 		case 'and':
 		case 'andi':
-			return binary('&');
+			return logic('&');
 		case 'or':
 		case 'ori':
-			return binary('|');
+			return logic('|');
 		case 'xor':
 		case 'xori':
-			return binary('^');
+			return logic('^');
 		case 'nor':
-			return `not (${binary('|')})`;
+			return `not (${logic('|')})`;
 		case 'slt':
 		case 'slti':
 			return binary('<');
 		case 'sltu':
 		case 'sltiu':
-			return `${first >>> 0} < ${b >>> 0}`;
+			return unsigned('<');
 		case 'sll':
 		case 'sllv':
 			return shift('<<');
@@ -158,13 +195,26 @@ function calculation(instr: Instruction, [first, second]: [number, number]): str
 		case 'srav':
 			return shift('>>');
 		case 'lui':
-			return `${immediate} << 16`;
+			return `${bits(immediate)} << 16`;
 		default:
-			return String(first);
+			return show(first);
 	}
 }
 
-function explainDecode(instance: ExecutionInstance): Part[][] {
+/** Where a jump goes, by the name it has in the program. */
+function destination(result: SimulationResult, { target }: Instruction): Part {
+	const label = target === undefined ? undefined : result.instructions[target]?.label;
+	return label ? { code: label.split(': ')[0] } : 'the end of the program';
+}
+
+function explainDecode(result: SimulationResult, instance: ExecutionInstance): Part[][] {
+	if (instance.instruction.kind === 'jump') {
+		const lines: Part[][] = [['Jumps to ', destination(result, instance.instruction), '.']];
+		if (instance.instruction.writes.length > 0) {
+			lines.push([reg('$31'), ' will get the return address.']);
+		}
+		return lines;
+	}
 	const sources = [
 		...new Set(instance.instruction.reads.filter((name) => name !== null && name !== '$0'))
 	] as string[];
@@ -196,22 +246,26 @@ function explainGuess(instance: ExecutionInstance): Part[][] {
 	];
 }
 
-function explainExecute(instance: ExecutionInstance): Part[][] {
+function explainExecute(result: SimulationResult, instance: ExecutionInstance): Part[][] {
+	const show = (value: number) => formatValue(result, value);
 	const { instruction: instr, operands, writes } = instance;
 	switch (instr.kind) {
 		case 'alu': {
 			if (!operands) return [['Calculates the result.']];
-			const sum = calculation(instr, operands);
+			const sum = calculation(instr, operands, show);
 			if (writes.length > 1) {
 				return [
 					[sum],
-					...writes.map(({ register, value }): Part[] => [reg(register), ` = ${value}`])
+					...writes.map(({ register, value }): Part[] => [
+						reg(register),
+						` = ${show(value)}`
+					])
 				];
 			}
 			if (writes.length === 1) {
 				const [{ register, value }] = writes;
-				const isCopy = sum === String(value);
-				return [[reg(register), ` = ${sum}${isCopy ? '' : ` = ${value}`}`]];
+				const total = BITWISE.test(instr.name) ? bits(value) : show(value);
+				return [[reg(register), ` = ${sum}${sum === total ? '' : ` = ${total}`}`]];
 			}
 			return instr.writes.length === 0
 				? [[`${sum}. The result is lost: `, reg('$0'), ' is always 0.']]
@@ -223,22 +277,24 @@ function explainExecute(instance: ExecutionInstance): Part[][] {
 			const offset = instr.immediate ?? 0;
 			const address = (operands[0] + offset) >>> 0;
 			const base = formatAddress(operands[0] >>> 0);
-			return [[`Address = ${base} + ${negative(offset)} = ${formatAddress(address)}`]];
+			return [
+				[`Address = ${base} + ${inBrackets(String(offset))} = ${formatAddress(address)}`]
+			];
 		}
 		case 'branch':
 			return explainGuess(instance);
 		case 'jump_register':
-			return [['Goes to the address in ', reg(instr.reads[0] ?? '$31'), '.']];
+			return [['Jumps to the address in ', reg(instr.reads[0] ?? '$31'), '.']];
 		case 'jump':
 			return [['Already jumped.']];
 		case 'system_call':
-			return [['Asks the system for something.']];
+			return [['System calls run in writeback.']];
 		default:
 			return [['Nothing to calculate.']];
 	}
 }
 
-function explainMemory(instance: ExecutionInstance): Part[][] {
+function explainMemory(result: SimulationResult, instance: ExecutionInstance): Part[][] {
 	const { access, instruction } = instance;
 	if (!access) {
 		const usesMemory = instruction.kind === 'load' || instruction.kind === 'store';
@@ -247,9 +303,10 @@ function explainMemory(instance: ExecutionInstance): Part[][] {
 		];
 	}
 	const address = formatAddress(access.address);
+	const value = formatValue(result, access.value);
 	return access.kind === 'load'
-		? [[`Loads ${access.value} from address ${address}.`]]
-		: [[`Stores ${access.value} at address ${address}.`]];
+		? [[`Loads ${value} from address ${address}.`]]
+		: [[`Stores ${value} at address ${address}.`]];
 }
 
 type Reason = Pick<Explanation, 'lines' | 'links' | 'registers'>;
@@ -365,7 +422,7 @@ export function explainCell(
 			explanation.lines = [['Reads the instruction from memory.']];
 			break;
 		case 'D':
-			explanation.lines = explainDecode(instance);
+			explanation.lines = explainDecode(result, instance);
 			break;
 		case 'E': {
 			if (entry.wait) {
@@ -380,14 +437,14 @@ export function explainCell(
 				break;
 			}
 
-			explanation.lines = explainExecute(instance);
+			explanation.lines = explainExecute(result, instance);
 			for (const fwd of entry.forwardingFrom ?? []) {
 				const producer = result.trace[fwd.fromExecution];
 				const at = lastCycleIn(producer, fwd.fromStage, cycle);
 				if (!at) continue;
 				explanation.lines.push([
 					reg(fwd.register),
-					` = ${fwd.value}, forwarded from `,
+					` = ${formatValue(result, fwd.value, fwd.register)}, forwarded from `,
 					op(producer.instruction),
 					` in ${STAGE_NAMES[fwd.fromStage].toLowerCase()}.`
 				]);
@@ -400,7 +457,7 @@ export function explainCell(
 			break;
 		}
 		case 'M':
-			explanation.lines = explainMemory(instance);
+			explanation.lines = explainMemory(result, instance);
 			break;
 		case 'W': {
 			const { writes, instruction } = instance;
@@ -408,7 +465,7 @@ export function explainCell(
 			explanation.lines =
 				writes.length > 0
 					? writes.map(({ register, value }) => [
-							`Writes ${value} to `,
+							`Writes ${formatValue(result, value, register)} to `,
 							reg(register),
 							'.'
 						])

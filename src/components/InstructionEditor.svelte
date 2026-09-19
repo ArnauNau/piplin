@@ -3,8 +3,8 @@
 	import { getAppState } from '$lib/stores.svelte';
 	import { getView } from '$lib/view.svelte';
 	import { registerEditor } from '$lib/editor-bridge';
-	import { instructionDocs } from '$lib/instructionData';
-	import { commentStart } from '$lib/source';
+	import { directives, instructionDocs } from '$lib/instructionData';
+	import { splitLine } from '$lib/source';
 	import type { Editor } from './editor/create';
 	import type { Remark } from '$lib/types';
 
@@ -76,13 +76,13 @@
 	// Reminds how to write the instruction under the caret
 	const hint = $derived.by(() => {
 		if (view.caretLine === null) return null;
-		const line = app.code.split('\n')[view.caretLine - 1] ?? '';
-		const opcode = line
-			.slice(0, commentStart(line))
-			.replace(/^(\s*[\w.]+\s*:)+/, '')
-			.trim()
-			.split(/[\s,]/)[0];
-		return instructionDocs[opcode.toUpperCase()] ?? null;
+		const { opcode } = splitLine(app.code.split('\n')[view.caretLine - 1] ?? '');
+		if (!opcode) return null;
+		return (
+			instructionDocs[opcode.text.toUpperCase()] ??
+			directives.find(({ name }) => name === opcode.text.toLowerCase()) ??
+			null
+		);
 	});
 
 	// The docs follow what is being written
@@ -119,7 +119,9 @@
 	<div class="hint">
 		{#if hint}
 			<code>{hint.format}</code>
-			{#if hint.operation}<code class="operation">{hint.operation}</code>{/if}
+			{#if 'operation' in hint && hint.operation}<code class="operation"
+					>{hint.operation}</code
+				>{/if}
 		{/if}
 	</div>
 </div>

@@ -190,6 +190,15 @@ describe('Mistakes in a program', () => {
 			expect(messages(`${name} $1, $2, $3, $4, $5`)[0]).toContain('Too many operands');
 		}
 	});
+
+	it('tell a directive that does not exist from one that is used wrong', () => {
+		expect(messages('.dat')).toEqual([".dat isn't a supported directive. Did you mean .data?"]);
+		expect(messages('.DATA')[0]).toContain('Did you mean .data?');
+		expect(messages('.foo 3')).toEqual([".foo isn't a supported directive."]);
+		expect(messages('.data\n.word')).toEqual(['.word needs a value.']);
+		expect(messages('.data\n.space 1, 2')).toEqual(['.space takes one number.']);
+		expect(messages('.asciiz "a"')).toEqual(['.asciiz belongs in the .data section.']);
+	});
 });
 
 describe('Endings', () => {

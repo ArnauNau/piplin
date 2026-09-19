@@ -9,7 +9,7 @@ import type {
 	StageName,
 	Wait
 } from '../types';
-import { normalizeRegister, toRegisterFile } from '../registers';
+import { normalizeRegister, registerNames, toRegisterFile } from '../registers';
 import { commentStart, labelsAt, splitLine } from '../source';
 import { explainMistake } from './mistakes';
 import type { Cycle, Request, Run, Simulator, Wait as EngineWait, Work } from './mips';
@@ -76,6 +76,9 @@ function toInstructions(run: Run, source: string): Instruction[] {
 	for (const { line } of instructions) perLine.set(line, (perLine.get(line) ?? 0) + 1);
 	const isUpperCase = lines.some(({ opcode }) => opcode && /^[A-Z]/.test(opcode.text));
 	const labels = labelsAt(run.program.labels);
+	const names = registerNames(source);
+	const withNames = (text: string) =>
+		text.replace(/\$\w+/g, (name) => names.get(canonical(name)) ?? canonical(name));
 
 	return instructions.map((instr, index) => {
 		const written = lines[instr.line - 1];
@@ -84,7 +87,7 @@ function toInstructions(run: Run, source: string): Instruction[] {
 		return {
 			index,
 			line: instr.line,
-			raw: isWhole ? written.text : name + instr.text.slice(instr.name.length),
+			raw: isWhole ? written.text : name + withNames(instr.text.slice(instr.name.length)),
 			opcode: isWhole && written.opcode ? written.opcode.text : name,
 			name: instr.name,
 			kind: instr.kind,
@@ -97,7 +100,8 @@ function toInstructions(run: Run, source: string): Instruction[] {
 			immediate: instr.immediate,
 			target: instr.target === undefined ? undefined : (instr.target - first) / 4,
 			label: labels.get(instr.address),
-			partOf: isWhole ? undefined : written?.opcode?.text
+			partOf: isWhole ? undefined : written?.opcode?.text,
+			isFirst: instructions[index - 1]?.line !== instr.line
 		};
 	});
 }

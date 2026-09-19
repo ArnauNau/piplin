@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
 	import { getView } from '$lib/view.svelte';
-	import { formatAddress, memoryAfter, registersAfter, wordAt } from '$lib/explain';
+	import { formatAddress, formatValue, memoryAfter, registersAfter, wordAt } from '$lib/explain';
 	import { registerOrder } from '$lib/registers';
 
 	const app = getAppState();
@@ -16,7 +16,7 @@
 		const { start, registerWrites } = simulation.result;
 		const widths: Record<string, number> = {};
 		const measure = (reg: string, value: number) =>
-			(widths[reg] = Math.max(widths[reg] ?? 1, String(value).length));
+			(widths[reg] = Math.max(widths[reg] ?? 1, show(value, reg).length));
 		for (const { reads, writes } of simulation.instructions) {
 			for (const reg of [...reads, ...writes]) {
 				if (reg && reg !== '$0') measure(reg, start[reg] ?? 0);
@@ -32,6 +32,9 @@
 			.sort((a, b) => registerOrder(a.reg) - registerOrder(b.reg));
 	});
 
+	const show = (value: number, reg?: string) =>
+		simulation ? formatValue(simulation.result, value, reg) : String(value);
+
 	const wordOf = (address: number) => address - (address % 4);
 
 	const addresses = $derived.by(() => {
@@ -46,7 +49,7 @@
 		const memory = memoryAfter(simulation.result, Infinity);
 		return [...new Set(touched)]
 			.sort((a, b) => a - b)
-			.map((address) => ({ address, width: String(wordAt(memory, address)).length }));
+			.map((address) => ({ address, width: show(wordAt(memory, address)).length }));
 	});
 
 	const values = $derived(simulation ? registersAfter(simulation.result, cycle) : {});
@@ -76,13 +79,13 @@
 			{#each registers as { reg, name, width } (reg)}
 				<li class={{ changed: !isEnd && written.has(reg) }}>
 					<span>{name}</span>
-					<b style="min-width: {width}ch">{values[reg] ?? 0}</b>
+					<b style="min-width: {width}ch">{show(values[reg] ?? 0, reg)}</b>
 				</li>
 			{/each}
 			{#each addresses as { address, width } (address)}
 				<li class={['memory', { changed: !isEnd && accessed.has(address) }]}>
 					<span>[{formatAddress(address)}]</span>
-					<b style="min-width: {width}ch">{memory ? wordAt(memory, address) : 0}</b>
+					<b style="min-width: {width}ch">{show(memory ? wordAt(memory, address) : 0)}</b>
 				</li>
 			{/each}
 		</ul>

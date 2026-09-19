@@ -1,7 +1,13 @@
 <script lang="ts">
-	import { OP_GROUPS, instructionDocs } from '$lib/instructionData';
+	import { directives, instructionDocs, OP_GROUPS } from '$lib/instructionData';
 
-	const docs = OP_GROUPS.flat().map((op) => instructionDocs[op]);
+	const groups = [
+		...OP_GROUPS.map(({ title, ops }) => ({
+			title,
+			docs: ops.map((op) => instructionDocs[op])
+		})),
+		{ title: 'Data', docs: directives }
+	];
 
 	let dialog: HTMLDialogElement;
 
@@ -64,11 +70,14 @@
 			<div class="table">
 				<table>
 					<tbody>
-						{#each docs as doc (doc.name)}
-							<tr>
-								<th scope="row"><code>{doc.format}</code></th>
-								<td>{doc.description}</td>
-							</tr>
+						{#each groups as { title, docs } (title)}
+							<tr><th class="group" colspan="2">{title}</th></tr>
+							{#each docs as doc (doc.name)}
+								<tr>
+									<th scope="row"><code>{doc.format}</code></th>
+									<td>{doc.description}</td>
+								</tr>
+							{/each}
 						{/each}
 					</tbody>
 				</table>
@@ -177,6 +186,13 @@
 		font-size: 0.75rem;
 		font-weight: 600;
 		white-space: nowrap;
+	}
+
+	.group {
+		padding-top: 1rem;
+		font-weight: 400;
+		color: var(--text-tertiary);
+		border-top: none;
 	}
 
 	header button {

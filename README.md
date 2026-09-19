@@ -16,15 +16,19 @@ Piplin shows how a MIPS program moves through a five-stage pipeline, cycle by cy
 
 ## Supported Instructions
 
-Piplin supports a subset of the MIPS instruction set:
+All the integer instructions of MIPS I, and the usual pseudo-instructions:
 
-| Category            | Instructions                                   |
-| :------------------ | :--------------------------------------------- |
-| **ALU (Register)**  | `ADD`, `SUB`, `MUL`, `AND`, `OR`, `XOR`, `SLT` |
-| **ALU (Immediate)** | `ADDI`, `ANDI`, `ORI`, `XORI`, `SLTI`          |
-| **Memory**          | `LW`, `SW`, `LB`, `LH`, `SB`, `SH`             |
-| **Branch**          | `BEQ`, `BNE`, `BLT`, `BGE`                     |
-| **Special**         | `NOP`                                          |
+| Category                  | Instructions                                                                                                                                                                              |
+| :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Arithmetic**            | `ADD`, `ADDU`, `ADDI`, `ADDIU`, `SUB`, `SUBU`, `MUL`, `MULT`, `MULTU`, `DIV`, `DIVU`, `MFHI`, `MFLO`, `MTHI`, `MTLO`                                                                      |
+| **Logic and comparisons** | `AND`, `ANDI`, `OR`, `ORI`, `XOR`, `XORI`, `NOR`, `SLT`, `SLTI`, `SLTU`, `SLTIU`                                                                                                          |
+| **Shifts**                | `SLL`, `SRL`, `SRA`, `SLLV`, `SRLV`, `SRAV`, `LUI`                                                                                                                                        |
+| **Memory**                | `LW`, `LH`, `LHU`, `LB`, `LBU`, `SW`, `SH`, `SB`                                                                                                                                          |
+| **Branches**              | `BEQ`, `BNE`, `BLEZ`, `BGTZ`, `BLTZ`, `BGEZ`, `BLTZAL`, `BGEZAL`                                                                                                                          |
+| **Jumps and system**      | `J`, `JAL`, `JR`, `JALR`, `SYSCALL`, `NOP`                                                                                                                                                |
+| **Pseudo-instructions**   | `LI`, `LA`, `MOVE`, `NEG`, `NOT`, `ABS`, `REM`, `SUBI`, `SEQ`, `SNE`, `SGT`, `SGE`, `SLE`, `B`, `BEQZ`, `BNEZ`, `BLT`, `BLE`, `BGT`, `BGE`, and unsigned versions of most, such as `BLTU` |
+
+Data goes after `.data`, with `.word`, `.half`, `.byte`, `.ascii`, `.asciiz` and `.space`.
 
 Registers can be written as `$8` or `$t0`.
 

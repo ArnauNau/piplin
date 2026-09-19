@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
 	import { getView } from '$lib/view.svelte';
-	import { getStages, instructionDocs, OP_GROUPS } from '$lib/instructionData';
+	import { COMMON_OPS, instructionDocs, OP_GROUPS } from '$lib/instructionData';
 	import { summarizeStalls } from '$lib/explain';
 	import { splitLine, type SourceLine } from '$lib/source';
 	import type { StageName } from '$lib/types';
@@ -13,6 +13,7 @@
 	const view = getView();
 
 	let page: HTMLElement;
+	let showsAll = $state(false);
 
 	const op = $derived(view.topic.op);
 	const doc = $derived(instructionDocs[op]);
@@ -25,9 +26,11 @@
 	);
 
 	const stages = $derived.by(() => {
-		const actions = getStages(op);
+		const actions = doc.stages;
+		if (!actions) return [];
 		const { alu, mul, mem } = app.config.latencies;
-		const cycles = { F: 1, D: 1, E: op === 'MUL' ? mul : alu, M: actions.M ? mem : 1, W: 1 };
+		const isProduct = op.startsWith('MUL');
+		const cycles = { F: 1, D: 1, E: isProduct ? mul : alu, M: actions.M ? mem : 1, W: 1 };
 		return STAGES.map((stage) => ({ stage, action: actions[stage], cycles: cycles[stage] }));
 	});
 
@@ -51,7 +54,7 @@
 	}
 
 	/** Splits a text so that operand names can be set apart. */
-	const words = (text: string) => text.split(/\b(rd|rs1|rs2|imm|offset|label)\b/);
+	const words = (text: string) => text.split(/\b(rd|rs1|rs2|imm|bits|offset|label)\b/);
 
 	$effect(() => {
 		void op;
@@ -63,24 +66,45 @@
 	{#each words(text) as word, i (i)}{#if i % 2}<code>{word}</code>{:else}{word}{/if}{/each}
 {/snippet}
 
-<div class="panel">
-	<div class="ops" role="group" aria-label="Instructions">
-		{#each OP_GROUPS as group, i (i)}
-			<div class="group">
-				{#each group as name (name)}
-					<button aria-pressed={name === op} onclick={() => view.learn(name)}
-						>{name}</button
-					>
-				{/each}
-			</div>
+{#snippet real(text: string)}
+	<li>
+		<button onclick={() => view.learn(text.split(' ')[0])}><code>{text}</code></button>
+	</li>
+{/snippet}
+
+{#snippet buttons(ops: string[])}
+	<div class="group">
+		{#each ops as name (name)}
+			<button aria-pressed={name === op} onclick={() => view.learn(name)}>{name}</button>
 		{/each}
 	</div>
+{/snippet}
+
+<div class="panel">
+	<div class={['ops', { all: showsAll }]} role="group" aria-label="Instructions">
+		{#if showsAll}
+			{#each OP_GROUPS as { title, ops } (title)}
+				<h3>{title}</h3>
+				{@render buttons(ops)}
+			{/each}
+		{:else}
+			{#each COMMON_OPS as ops, i (i)}
+				{@render buttons(ops)}
+			{/each}
+		{/if}
+	</div>
+	<button class="more" aria-pressed={showsAll} onclick={() => (showsAll = !showsAll)}>
+		{showsAll
+			? 'Only the common ones'
+			: `All ${Object.keys(instructionDocs).length} instructions`}
+	</button>
 
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<article bind:this={page} tabindex="0" aria-label={op}>
 		<header>
 			<h2>{op}</h2>
 			{#if doc.type}<span>{doc.type}-type</span>{/if}
+			{#if doc.becomes}<span>Pseudo-instruction</span>{/if}
 		</header>
 
 		<p>{@render prose(doc.description)}</p>
@@ -102,19 +126,28 @@
 			<div class="code"><code>{doc.example}</code></div>
 		{/if}
 
-		<h3>In the pipeline</h3>
-		<ol>
-			{#each stages as { stage, action, cycles } (stage)}
-				<li class={{ idle: action === null }}>
-					<span class="badge {stage}">{stage}</span>
-					<span>
-						{#if action}{@render prose(action)}{:else}Passes through{/if}{#if cycles > 1}<span
-								class="cycles">, {cycles} cycles</span
-							>{/if}
-					</span>
-				</li>
-			{/each}
-		</ol>
+		{#if doc.becomes}
+			<h3>Expands to</h3>
+			<ul class="becomes">
+				{#each doc.becomes as text (text)}
+					{@render real(text)}
+				{/each}
+			</ul>
+		{:else}
+			<h3>In the pipeline</h3>
+			<ol>
+				{#each stages as { stage, action, cycles } (stage)}
+					<li class={{ idle: action === null }}>
+						<span class="badge {stage}">{stage}</span>
+						<span>
+							{#if action}{@render prose(action)}{:else}Passes through{/if}{#if cycles > 1}<span
+									class="cycles">, {cycles} cycles</span
+								>{/if}
+						</span>
+					</li>
+				{/each}
+			</ol>
+		{/if}
 
 		{#if instr && written}
 			<h3>In your program, line {instr.line}</h3>
@@ -158,14 +191,60 @@
 		flex-direction: column;
 		flex-shrink: 0;
 		gap: 1px;
-		padding: 0.5rem 0.75rem;
-		border-bottom: 1px solid var(--border-color);
+		padding: 0.5rem 0.75rem 0.25rem;
 	}
 
 	.group {
 		display: grid;
 		grid-template-columns: repeat(7, 1fr);
 		gap: 1px;
+	}
+
+	.ops.all {
+		max-height: 45%;
+		overflow-y: auto;
+	}
+
+	.ops h3 {
+		margin: 0.5rem 0 0.25rem;
+		font-size: 0.75rem;
+		font-weight: 400;
+		color: var(--text-tertiary);
+	}
+
+	.ops h3:first-child {
+		margin-top: 0;
+	}
+
+	.more {
+		flex-shrink: 0;
+		padding: 0.25rem 0.75rem 0.5rem;
+		font-size: 0.75rem;
+		text-align: left;
+		color: var(--accent-light);
+		background: none;
+		border: none;
+		border-bottom: 1px solid var(--border-color);
+	}
+
+	.more:hover {
+		text-decoration: underline;
+	}
+
+	.becomes button {
+		width: 100%;
+		padding: 0.25rem 0.625rem;
+		margin-bottom: 2px;
+		font-size: 0.8125rem;
+		text-align: left;
+		color: var(--text-primary);
+		background: var(--bg-primary);
+		border: none;
+		border-radius: 2px;
+	}
+
+	.becomes button:hover {
+		background: var(--bg-tertiary);
 	}
 
 	.ops button {

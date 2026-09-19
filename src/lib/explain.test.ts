@@ -2,7 +2,14 @@ import { describe, it, expect } from 'bun:test';
 import { run as runEngine } from './engine/testing';
 import type { Config } from './types';
 import { buildGrid, cellAt, cellsInView } from './grid';
-import { explainCell, memoryAfter, registersAfter, summarizeStalls, type Part } from './explain';
+import {
+	explainCell,
+	formatValue,
+	memoryAfter,
+	registersAfter,
+	summarizeStalls,
+	type Part
+} from './explain';
 import { EXAMPLES } from './examples';
 
 function run(code: string, updates: Partial<Config> = {}) {
@@ -165,6 +172,16 @@ describe('Recorded values', () => {
 		const { address } = result.data;
 		expect([0, 1].map((i) => memoryAfter(result, 1).get(address + i))).toEqual([2, 1]);
 		expect(memoryAfter(result, Infinity).get(address + 1)).toBe(0);
+	});
+
+	it('show addresses as such, and other numbers as they are', () => {
+		const { result } = run(
+			'la $t0, x\nli $t1, 268435456\nsubu $t2, $zero, $t1\n.data\nx: .word 1'
+		);
+		expect(formatValue(result, result.data.address)).toBe('0x10010000');
+		expect(formatValue(result, result.start.$29)).toMatch(/^0x7fff/);
+		expect(formatValue(result, 479001600)).toBe('479001600');
+		expect(formatValue(result, -5)).toBe('-5');
 	});
 
 	it('mark a program that never ends', () => {

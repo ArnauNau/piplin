@@ -459,7 +459,7 @@
 								view.hover({ row: row.index, cycle: null })}
 							onclick={() => onNameClick(row.index)}
 						>
-							<span class="number">{row.instr.line}</span>
+							<span class="number">{row.instr.isFirst ? row.instr.line : ''}</span>
 							<span class="text"
 								>{#each pieces(row.instr.raw) as piece, i (i)}{#if piece.marked}<mark
 											>{piece.text}</mark
@@ -638,6 +638,13 @@
 	.names {
 		position: sticky;
 		background: var(--bg-secondary);
+	}
+
+	/* When the page is zoomed, a sliver of the cells could show at the very edge */
+	.corner,
+	.names {
+		margin-left: -1px;
+		padding-left: 1px;
 	}
 
 	.corner {

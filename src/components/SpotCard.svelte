@@ -73,6 +73,9 @@
 			: (app.simulation?.instructions[view.spot.row] ?? null)
 	);
 	const doc = $derived(instr ? instructionDocs[docName(instr)] : null);
+	const siblings = $derived(
+		app.simulation?.instructions.filter((other) => other.line === instr?.line).length ?? 1
+	);
 	const stalls = $derived(
 		instr && !view.cell && app.simulation
 			? summarizeStalls(app.simulation.result, instr.index)
@@ -103,11 +106,18 @@
 			{#each view.explanation.lines as line, i (i)}
 				<p><Parts parts={line} /></p>
 			{/each}
-		{:else if doc}
+		{:else}
 			<header>
-				<code>{doc.format}</code>
+				<code>{instr.partOf ? instr.raw : (doc?.format ?? instr.raw)}</code>
 			</header>
-			<p>{doc.description}</p>
+			{#if instr.partOf}
+				<p>
+					{instr.partOf} on line {instr.line} is a pseudo-instruction that expands to
+					{siblings === 1 ? 'this' : `${siblings} instructions`}.
+				</p>
+			{:else if doc}
+				<p>{doc.description}</p>
+			{/if}
 			{#if stalls && stalls.suffered.length + stalls.caused.length > 0}
 				<ul>
 					{#each stalls.suffered.slice(0, 4) as stall, i (i)}

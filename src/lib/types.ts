@@ -25,6 +25,7 @@ export interface Instruction {
 	target?: number; // index of the instruction that a branch or a jump goes to
 	label?: string; // labels defined at this instruction
 	partOf?: string; // name of the instruction in the source, if it became several
+	isFirst: boolean; // of its line
 }
 
 export interface ForwardingInfo {
