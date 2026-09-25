@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getAppState } from '$lib/stores.svelte';
-	import { sameConfig } from '$lib/config';
+	import { sameSettings } from '$lib/config';
 	import { defaultConfig } from '$lib/types';
 
 	const app = getAppState();
@@ -60,9 +60,7 @@
 					Stopped{status.line ? ` on line ${status.line}` : ''}: {status.message}.
 				</span>
 			{:else if status?.kind === 'needs_input'}
-				<span class="worse"
-					>Stopped: it wants to read something, and there is no input.</span
-				>
+				<span class="worse">Waiting for input. Type it below.</span>
 			{:else}
 				<span>{plural(result.completed, 'instruction')}</span>
 				{#if result.completed > 0}
@@ -72,6 +70,9 @@
 				{/if}
 			{/if}
 			<span>{plural(result.stalledCycles, 'cycle')} stalled</span>
+			{#if status?.kind === 'exited' && status.code !== 0}
+				<span>exit code {status.code}</span>
+			{/if}
 			{#if result.guesses.total > 0}
 				<span>
 					{result.guesses.wrong} of {plural(
@@ -84,7 +85,7 @@
 			{/if}
 		{/if}
 	</div>
-	{#if !sameConfig(app.config, usual)}
+	{#if !sameSettings(app.config, usual)}
 		<button onclick={() => app.resetConfig()}>Reset settings</button>
 	{/if}
 </div>

@@ -17,6 +17,7 @@ export interface Cell {
 	kind: CellKind;
 	text: string;
 	forwarded: boolean; // receives a forwarded value in this cycle
+	warned: boolean; // reads memory where nothing was ever stored
 	afterRun: boolean; // begins its run right after another one on the same line
 	beforeRun: boolean; // ends its run right before another one on the same line
 	pass?: Pass;
@@ -136,7 +137,8 @@ export function buildGrid(result: SimulationResult): GridModel {
 
 	for (const run of runs) {
 		const { cells } = rows[run.row];
-		const { timeline } = result.trace[run.exec];
+		const { timeline, access } = result.trace[run.exec];
+		const lastMemory = access?.unwritten ? timeline.findLastIndex((e) => e.stage === 'M') : -1;
 		let forwardShown = false;
 		for (let cycle = run.start; cycle <= run.end; cycle++) {
 			const entry = timeline[cycle - run.start];
@@ -150,6 +152,7 @@ export function buildGrid(result: SimulationResult): GridModel {
 				kind: cellKind(entry),
 				text: cellText(entry),
 				forwarded,
+				warned: cycle - run.start === lastMemory,
 				afterRun: cycle === run.start && run.afterRun === true,
 				beforeRun: cycle === run.end && run.beforeRun === true,
 				pass: run.pass

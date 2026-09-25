@@ -28,9 +28,9 @@
 	const stages = $derived.by(() => {
 		const actions = doc.stages;
 		if (!actions) return [];
-		const { alu, mul, mem } = app.config.latencies;
-		const isProduct = op.startsWith('MUL');
-		const cycles = { F: 1, D: 1, E: isProduct ? mul : alu, M: actions.M ? mem : 1, W: 1 };
+		const { alu, mul, div, mem } = app.config.latencies;
+		const execute = op.startsWith('MUL') ? mul : op.startsWith('DIV') ? div : alu;
+		const cycles = { F: 1, D: 1, E: execute, M: actions.M ? mem : 1, W: 1 };
 		return STAGES.map((stage) => ({ stage, action: actions[stage], cycles: cycles[stage] }));
 	});
 
@@ -124,6 +124,16 @@
 
 			<h3>Example</h3>
 			<div class="code"><code>{doc.example}</code></div>
+		{/if}
+
+		{#if doc.codes}
+			<h3>Values of $v0</h3>
+			<dl>
+				{#each doc.codes as [code, action] (code)}
+					<dt><code>{code}</code></dt>
+					<dd>{action}</dd>
+				{/each}
+			</dl>
 		{/if}
 
 		{#if doc.becomes}

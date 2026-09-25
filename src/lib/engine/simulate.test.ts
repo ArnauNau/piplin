@@ -15,14 +15,14 @@ const drawn = ({ start, timeline }: ExecutionInstance) =>
 		.map(({ stage, flushed }) => (stage === 'stall' ? '*' : flushed ? 'x' : stage))
 		.join('');
 
-const latencies = { alu: 1, mul: 1, mem: 1 };
+const latencies = { alu: 1, mul: 1, div: 1, mem: 1 };
 const off = { exToEx: false, memToEx: false };
 const messages = (code: string) => mistakesOf(code).map((e) => e.message);
 
 describe('Hazards', () => {
 	it('stall for a result that takes several cycles', () => {
 		const code = 'MUL $1, $2, $3\nADD $4, $1, $5';
-		const slow = { alu: 1, mul: 6, mem: 1 };
+		const slow = { ...latencies, mul: 6 };
 		const forwarding = { exToEx: true, memToEx: false };
 		expect(stallsOf(run(code, { latencies: slow, forwarding }).trace[1])).toBe(5);
 		expect(stallsOf(run(code, { latencies: slow, forwarding: off }).trace[1])).toBe(8);
@@ -80,7 +80,7 @@ ADDI $5, $5, 98`;
 				expect(next.instruction.opcode).toBe(guess === 'taken' ? 'ADDI' : 'ADD');
 				const isRight = isTaken === (guess === 'taken');
 				expect(next.timeline.at(-1)?.stage === 'W').toBe(isRight);
-				expect(result.trace[2].guess).toEqual({ taken: isTaken, right: isRight });
+				expect(result.trace[2].guess).toMatchObject({ taken: isTaken, right: isRight });
 				expect(result.guesses).toEqual({ total: 1, wrong: isRight ? 0 : 1 });
 			}
 		}
@@ -110,6 +110,38 @@ SUB $5, $5, $2`,
 			'..........FDEMW 6'
 		]);
 		expect(result.guesses).toEqual({ total: 2, wrong: 2 });
+	});
+});
+
+describe('Settings', () => {
+	const loop = 'li $t0, 3\nloop: addi $t0, $t0, -1\nbnez $t0, loop\nnop';
+
+	it('decide branches earlier or later', () => {
+		const costs = (['decode', 'execute', 'memory'] as const).map((branchStage) => {
+			const { trace } = run('beq $zero, $zero, end\nnop\nnop\nnop\nnop\nend: nop', {
+				branchStage
+			});
+			return trace.filter((t) => t.discardedBy === 0).length;
+		});
+		expect(costs).toEqual([1, 2, 3]);
+	});
+
+	it('can guess that every branch is taken', () => {
+		expect(run(loop, { branchPredictor: 'taken' }).guesses).toEqual({ total: 3, wrong: 1 });
+	});
+
+	it('say how long a division takes', () => {
+		const { trace } = run('div $t0, $t1', { latencies: { ...latencies, div: 7 } });
+		expect(trace[0].timeline.filter((entry) => entry.stage === 'E')).toHaveLength(7);
+	});
+
+	it('can draw what waits in fetch before the F', () => {
+		const code = 'LW $1, 0($2)\nADD $3, $1, $4\nNOP';
+		expect(run(code, { fetchWaits: 'before' }).trace.map(drawn)).toEqual([
+			'FDEMMW',
+			'.F**DEMW',
+			'..**FDEMW'
+		]);
 	});
 });
 
@@ -207,6 +239,22 @@ describe('Endings', () => {
 		expect(run('li $v0, 10\nsyscall').status).toEqual({ kind: 'exited', code: 0 });
 		const overflow = run('li $t0, 2147483647\naddi $t0, $t0, 1').status;
 		expect(overflow).toMatchObject({ kind: 'fault', line: 2 });
+	});
+
+	it('come after what the program printed and read', () => {
+		const code = `li $v0, 5
+syscall
+move $a0, $v0
+li $v0, 1
+syscall
+li $v0, 17
+syscall`;
+		expect(run(code).status.kind).toBe('needs_input');
+		const result = run(code, { input: '42\n' });
+		expect(result.output.map(({ text }) => text)).toEqual(['42']);
+		expect(result.readsInput).toBe(true);
+		expect(result.status).toEqual({ kind: 'exited', code: 42 });
+		expect(run('li $v0, 1\nsyscall').readsInput).toBe(false);
 	});
 
 	it('can come from the settings given', () => {

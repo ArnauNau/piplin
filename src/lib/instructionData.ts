@@ -9,14 +9,15 @@ export type Stages = Record<StageName, string | null>;
 
 export interface InstructionDoc {
 	name: string;
-	type: 'R' | 'I' | 'J' | null; // how MIPS encodes it, unless it is a shortcut
+	type: 'R' | 'I' | 'J' | null; // how MIPS encodes it, unless it is a pseudo-instruction
 	format: string;
 	description: string;
 	operation?: string;
 	operands: OperandDoc[];
 	example: string;
 	stages: Stages | null; // what it does in each one. Null if it becomes several instructions
-	becomes?: string[]; // for the shortcuts of the assembler
+	becomes?: string[]; // for pseudo-instructions
+	codes?: [string, string][]; // for SYSCALL, what each value of $v0 does
 }
 
 const OPERANDS: Record<string, string> = {
@@ -40,7 +41,10 @@ interface Extras {
 	operands?: Record<string, string>; // where they mean something else than usual
 }
 
-function describe(extras: Extras, rest: Pick<InstructionDoc, 'type' | 'stages' | 'becomes'>) {
+function describe(
+	extras: Extras,
+	rest: Pick<InstructionDoc, 'type' | 'stages' | 'becomes' | 'codes'>
+) {
 	const { name, format = '', description, operation, example } = extras;
 	const meanings = { ...OPERANDS, ...extras.operands };
 	const names = [...new Set(format.match(/\w+/g) ?? [])];
@@ -586,13 +590,26 @@ const all: InstructionDoc[] = [
 	describe(
 		{
 			name: 'SYSCALL',
-			description:
-				'Asks the system for something. $v0 says what: 1 prints the number in $a0, 4 the text at address $a0 and 11 the character in $a0. 5 reads a number into $v0, 8 a text and 12 a character. 10 ends the program, and 17 ends it with the code in $a0.',
+			description: 'Makes a system call. $v0 selects which one.',
 			example: ''
 		},
 		{
 			type: 'R',
-			stages: { F: FETCH, D: null, E: null, M: null, W: 'Does what $v0 says' }
+			stages: { F: FETCH, D: null, E: null, M: null, W: 'Runs the system call' },
+			codes: [
+				['1', 'Print the integer in $a0'],
+				['4', 'Print the string at address $a0'],
+				['5', 'Read an integer into $v0'],
+				['8', 'Read a string to address $a0, of up to $a1 bytes'],
+				['9', 'Reserve $a0 bytes, and put their address in $v0'],
+				['10', 'End the program'],
+				['11', 'Print the character in $a0'],
+				['12', 'Read a character into $v0'],
+				['17', 'End the program with the code in $a0'],
+				['34', 'Print $a0 in hexadecimal'],
+				['35', 'Print $a0 in binary'],
+				['36', 'Print $a0 as unsigned']
+			]
 		}
 	),
 	describe(

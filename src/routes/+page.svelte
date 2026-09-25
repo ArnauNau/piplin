@@ -16,6 +16,7 @@
 	import Results from '../components/Results.svelte';
 	import PipelineGrid from '../components/PipelineGrid.svelte';
 	import RegisterStrip from '../components/RegisterStrip.svelte';
+	import Console from '../components/Console.svelte';
 	import StatusBar from '../components/StatusBar.svelte';
 	import HelpDialog from '../components/HelpDialog.svelte';
 	import DocsPanel from '../components/DocsPanel.svelte';
@@ -145,6 +146,7 @@
 				{/if}
 				<Results />
 				<PipelineGrid bind:this={grid} />
+				<Console />
 				<RegisterStrip />
 			</div>
 		</div>

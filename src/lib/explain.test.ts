@@ -49,7 +49,9 @@ const CONFIGS: Partial<Config>[] = [
 	{},
 	{ forwarding: { exToEx: false, memToEx: false } },
 	{ forwarding: { exToEx: false, memToEx: true }, regFileTransparency: true },
-	{ branchPredictor: '2bit', latencies: { alu: 2, mul: 4, mem: 3 } }
+	{ branchPredictor: 'taken', branchStage: 'decode' },
+	{ branchStage: 'memory', fetchWaits: 'before' },
+	{ branchPredictor: '2bit', latencies: { alu: 2, mul: 4, div: 5, mem: 3 } }
 ];
 
 describe('Explanations', () => {
@@ -94,6 +96,43 @@ describe('Explanations', () => {
 		const sim = run('ADDI $1, $0, 2\nMUL $2, $1, $1');
 		expect(explain(sim, 1, 4)?.links).toHaveLength(2);
 		expect(explain(sim, 1, 5)?.links).toHaveLength(0);
+	});
+
+	it('say where a branch was decided', () => {
+		const code = 'ADDI $1, $0, 5\nBNE $1, $0, end\nNOP\nend: NOP';
+		const early = run(code, { branchStage: 'decode' });
+		const at = early.result.trace[1].start + 2;
+		expect(explain(early, 1, at)?.text).toContain('5 ≠ 0, so the branch is taken.');
+		expect(explain(early, 1, at)?.text).toContain('$1 = 5, forwarded from ADDI');
+		expect(explain(early, 1, at + 1)?.text).toBe('Already resolved in decode.');
+		const late = run(code, { branchStage: 'memory' });
+		expect(explain(late, 1, 4)?.text).toContain('Compares the registers.');
+		expect(explain(late, 1, 5)?.text).toContain('so the branch is taken.');
+	});
+
+	it('say what the system does', () => {
+		const said = (code: string, input = '') => {
+			const { result } = run(code, { input });
+			const call = result.trace.find((t) => t.instruction.kind === 'system_call')!;
+			const last = call.start + call.timeline.length - 1;
+			return explainCell(result, call.executionId, last)?.lines.map(text).join(' ');
+		};
+		expect(said('li $a0, 7\nli $v0, 1\nsyscall')).toBe('Prints "7".');
+		expect(said('li $v0, 5\nsyscall', '-3')).toBe('Reads -3, and leaves it in $2.');
+		expect(said('li $v0, 10\nsyscall')).toBe('Ends the program.');
+		expect(said('li $a0, 2\nli $v0, 17\nsyscall')).toBe('Ends the program with code 2.');
+	});
+
+	it('warn about memory where nothing was stored', () => {
+		const sim = run('SW $0, 0($0)\nLW $1, 0($0)\nLW $2, 8($0)');
+		const warned = sim.grid.rows.map((row) =>
+			[...row.cells.values()].flat().some((cell) => cell.warned)
+		);
+		expect(warned).toEqual([false, false, true]);
+		const { trace } = sim.result;
+		expect(explain(sim, 2, trace[2].start + trace[2].timeline.length - 2)?.text).toBe(
+			"Loads 0 from address 8. Never written, so it's 0."
+		);
 	});
 
 	it('blame the branch for flushed instructions', () => {

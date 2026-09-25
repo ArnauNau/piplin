@@ -2,6 +2,7 @@ import type {
 	CycleEntry,
 	ExecutionId,
 	ExecutionInstance,
+	ForwardingInfo,
 	Instruction,
 	RegisterFile,
 	SimulationResult,
@@ -219,14 +220,39 @@ function explainDecode(result: SimulationResult, instance: ExecutionInstance): P
 		...new Set(instance.instruction.reads.filter((name) => name !== null && name !== '$0'))
 	] as string[];
 	const received = instance.timeline.find((entry) => entry.stage === 'E')?.forwardingFrom;
+	const receivedHere = instance.timeline.find((entry) => entry.stage === 'D')?.forwardingFrom;
+	const here = new Set(receivedHere?.map((fwd) => fwd.register));
 	const forwarded = new Set((received ?? []).map((fwd) => fwd.register));
-	const read = sources.filter((name) => !forwarded.has(name));
+	const read = sources.filter((name) => !forwarded.has(name) && !here.has(name));
 	const lines: Part[][] = [];
 	if (read.length > 0) lines.push(['Reads ', ...list(read), '.']);
 	if (forwarded.size > 0) {
 		lines.push([...list([...forwarded]), ' will be forwarded to execute.']);
 	}
-	return lines.length > 0 ? lines : [['Needs no registers.']];
+	return lines.length > 0 || here.size > 0 ? lines : [['Needs no registers.']];
+}
+
+/** Values that come in from other instructions, and where from. */
+function explainForwards(
+	result: SimulationResult,
+	entry: CycleEntry,
+	cycle: number
+): Pick<Explanation, 'lines' | 'links' | 'registers'> {
+	const found: Reason = { lines: [], links: [], registers: [] };
+	for (const fwd of entry.forwardingFrom ?? []) {
+		const producer = result.trace[fwd.fromExecution];
+		const at = lastCycleIn(producer, fwd.fromStage, cycle);
+		if (!at) continue;
+		found.lines.push([
+			reg(fwd.register),
+			` = ${formatValue(result, fwd.value, fwd.register)}, forwarded from `,
+			op(producer.instruction),
+			` in ${STAGE_NAMES[fwd.fromStage].toLowerCase()}.`
+		]);
+		found.links.push({ from: { exec: fwd.fromExecution, cycle: at }, kind: 'forward' });
+		found.registers.push(fwd.register);
+	}
+	return found;
 }
 
 /** What it says about the guess of a branch, once it is known where it goes. */
@@ -246,7 +272,11 @@ function explainGuess(instance: ExecutionInstance): Part[][] {
 	];
 }
 
-function explainExecute(result: SimulationResult, instance: ExecutionInstance): Part[][] {
+function explainExecute(
+	result: SimulationResult,
+	instance: ExecutionInstance,
+	cycle: number
+): Part[][] {
 	const show = (value: number) => formatValue(result, value);
 	const { instruction: instr, operands, writes } = instance;
 	switch (instr.kind) {
@@ -281,8 +311,14 @@ function explainExecute(result: SimulationResult, instance: ExecutionInstance): 
 				[`Address = ${base} + ${inBrackets(String(offset))} = ${formatAddress(address)}`]
 			];
 		}
-		case 'branch':
-			return explainGuess(instance);
+		case 'branch': {
+			const { guess } = instance;
+			if (!guess || guess.cycle > cycle) return [['Compares the registers.']];
+			// the rest was said when it was found out
+			return guess.cycle < cycle && lastCycleIn(instance, 'E') !== guess.cycle
+				? [['Already resolved in decode.']]
+				: explainGuess(instance);
+		}
 		case 'jump_register':
 			return [['Jumps to the address in ', reg(instr.reads[0] ?? '$31'), '.']];
 		case 'jump':
@@ -305,8 +341,59 @@ function explainMemory(result: SimulationResult, instance: ExecutionInstance): P
 	const address = formatAddress(access.address);
 	const value = formatValue(result, access.value);
 	return access.kind === 'load'
-		? [[`Loads ${value} from address ${address}.`]]
+		? [
+				[`Loads ${value} from address ${address}.`],
+				...(access.unwritten ? [["Never written, so it's 0."]] : [])
+			]
 		: [[`Stores ${value} at address ${address}.`]];
+}
+
+/** What a system call does, by the number in $v0. */
+function explainSystemCall(
+	result: SimulationResult,
+	instance: ExecutionInstance,
+	cycle: number
+): Part[][] {
+	const { output, writes } = instance;
+	if (output !== undefined) return [[`Prints ${JSON.stringify(output)}.`]];
+	const { $2: service, $4: argument } = registersAfter(result, cycle - 1);
+	switch (service) {
+		case 4:
+			return [['Prints an empty string.']];
+		case 8:
+			return [[`Reads a string and stores it at address ${formatAddress(argument >>> 0)}.`]];
+		case 10:
+			return [['Ends the program.']];
+		case 17:
+			return [[`Ends the program with code ${argument}.`]];
+	}
+	if (writes.length === 0) return [['Makes a system call.']];
+	const value = formatValue(result, writes[0].value);
+	return service === 9
+		? [
+				[
+					`Reserves ${argument} bytes of memory, from address ${formatAddress(writes[0].value >>> 0)}.`
+				]
+			]
+		: [[`Reads ${value}, and leaves it in `, reg('$2'), '.']];
+}
+
+function explainWriteback(
+	result: SimulationResult,
+	instance: ExecutionInstance,
+	cycle: number
+): Part[][] {
+	const { writes, instruction } = instance;
+	if (instruction.kind === 'system_call') return explainSystemCall(result, instance, cycle);
+	if (writes.length > 0) {
+		return writes.map(({ register, value }) => [
+			`Writes ${formatValue(result, value, register)} to `,
+			reg(register),
+			'.'
+		]);
+	}
+	const isLost = instruction.kind === 'alu' && instruction.writes.length === 0;
+	return [[isLost ? 'Nothing to write: $0 is always 0.' : 'Nothing to write.']];
 }
 
 type Reason = Pick<Explanation, 'lines' | 'links' | 'registers'>;
@@ -346,12 +433,12 @@ function explainStall(
 	}
 
 	const { register } = wait;
-	const executeAt = instance.timeline.findIndex((entry) => entry.stage === 'E');
-	const forwarding = instance.timeline[executeAt]?.forwardingFrom?.find(
-		(fwd) => fwd.register === register && fwd.fromExecution === wait.by
-	);
+	const matches = (fwd: ForwardingInfo) =>
+		fwd.register === register && fwd.fromExecution === wait.by;
+	const receivedAt = instance.timeline.findIndex((entry) => entry.forwardingFrom?.some(matches));
+	const forwarding = instance.timeline[receivedAt]?.forwardingFrom?.find(matches);
 	if (forwarding) {
-		const ready = lastCycleIn(by, forwarding.fromStage, instance.start + executeAt);
+		const ready = lastCycleIn(by, forwarding.fromStage, instance.start + receivedAt);
 		return because(
 			[
 				[
@@ -423,6 +510,7 @@ export function explainCell(
 			break;
 		case 'D':
 			explanation.lines = explainDecode(result, instance);
+			if (instance.guess?.cycle === cycle) explanation.lines.push(...explainGuess(instance));
 			break;
 		case 'E': {
 			if (entry.wait) {
@@ -437,42 +525,24 @@ export function explainCell(
 				break;
 			}
 
-			explanation.lines = explainExecute(result, instance);
-			for (const fwd of entry.forwardingFrom ?? []) {
-				const producer = result.trace[fwd.fromExecution];
-				const at = lastCycleIn(producer, fwd.fromStage, cycle);
-				if (!at) continue;
-				explanation.lines.push([
-					reg(fwd.register),
-					` = ${formatValue(result, fwd.value, fwd.register)}, forwarded from `,
-					op(producer.instruction),
-					` in ${STAGE_NAMES[fwd.fromStage].toLowerCase()}.`
-				]);
-				explanation.links.push({
-					from: { exec: fwd.fromExecution, cycle: at },
-					kind: 'forward'
-				});
-				explanation.registers.push(fwd.register);
-			}
+			explanation.lines = explainExecute(result, instance, cycle);
 			break;
 		}
 		case 'M':
-			explanation.lines = explainMemory(result, instance);
-			break;
-		case 'W': {
-			const { writes, instruction } = instance;
-			const writesNothing = instruction.kind === 'alu' && instruction.writes.length === 0;
 			explanation.lines =
-				writes.length > 0
-					? writes.map(({ register, value }) => [
-							`Writes ${formatValue(result, value, register)} to `,
-							reg(register),
-							'.'
-						])
-					: [[writesNothing ? 'Nothing to write: $0 is always 0.' : 'Nothing to write.']];
+				instance.guess?.cycle === cycle
+					? explainGuess(instance)
+					: explainMemory(result, instance);
 			break;
-		}
+		case 'W':
+			explanation.lines = explainWriteback(result, instance, cycle);
+			break;
 	}
+
+	const { lines, links, registers } = explainForwards(result, entry, cycle);
+	explanation.lines.push(...lines);
+	explanation.links.push(...links);
+	explanation.registers.push(...registers);
 	return explanation;
 }
 

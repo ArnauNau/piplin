@@ -113,6 +113,41 @@ ADD $1, $2, $0
 ADD $2, $3, $0
 ADDI $4, $4, -1
 BNE $4, $0, next`
+	},
+	{
+		id: 'function',
+		name: 'Function call',
+		about: 'JAL, JR and what jumping costs',
+		code: `# Calls a function twice. A jump
+# flushes what comes after it.
+main:
+    li $a0, 5
+    jal double
+    move $a0, $v0
+    jal double
+    j end
+
+double:
+    sll $v0, $a0, 1
+    jr $ra
+
+end:`
+	},
+	{
+		id: 'text',
+		name: 'Text and numbers',
+		about: 'Data and system calls',
+		code: `# Prints a string, then a number.
+.data
+text: .asciiz "The answer is "
+
+.text
+    la $a0, text
+    li $v0, 4    # prints a string
+    syscall
+    li $a0, 42
+    li $v0, 1    # prints a number
+    syscall`
 	}
 ];
 

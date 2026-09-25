@@ -311,7 +311,9 @@
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
 		const target = event.target as HTMLElement;
 		if (
-			target.closest('input, [contenteditable], [popover], dialog, aside, [role="separator"]')
+			target.closest(
+				'input, textarea, [contenteditable], [popover], dialog, aside, [role="separator"]'
+			)
 		)
 			return;
 		if (!grid) return;
@@ -510,6 +512,7 @@
 								cell.kind,
 								{
 									forwarded: cell.forwarded,
+									warned: cell.warned,
 									'after-run': cell.afterRun,
 									'before-run': cell.beforeRun
 								}
@@ -601,6 +604,7 @@
 
 	.scroller {
 		-webkit-tap-highlight-color: transparent;
+		clip-path: inset(0 0 0 1px); /* when zoomed, a sliver of the cells could show at the edge */
 		height: 100%;
 		overflow: auto;
 		overscroll-behavior: contain;
@@ -638,13 +642,6 @@
 	.names {
 		position: sticky;
 		background: var(--bg-secondary);
-	}
-
-	/* When the page is zoomed, a sliver of the cells could show at the very edge */
-	.corner,
-	.names {
-		margin-left: -1px;
-		padding-left: 1px;
 	}
 
 	.corner {
@@ -840,6 +837,11 @@
 
 	.forwarded {
 		box-shadow: inset 0 0 0 2px var(--forwarding-indicator);
+	}
+
+	/* Something here is probably not what the program wanted */
+	.warned {
+		box-shadow: inset 0 -4px 0 var(--warned);
 	}
 
 	.ring {

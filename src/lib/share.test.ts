@@ -12,6 +12,8 @@ describe('Shared links', () => {
 		config.predictorInitial = 'taken';
 		config.regFileTransparency = true;
 		config.initialRegisters['$4'] = -7;
+		config.branchStage = 'decode';
+		config.input = '3\ntwo\n';
 		const program = { code: '# suma → ñ 😀\nADD $1, $2, $3', config };
 
 		const hash = toHash(program);

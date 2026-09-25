@@ -1,7 +1,13 @@
 <script lang="ts">
-	import { directives, instructionDocs, OP_GROUPS } from '$lib/instructionData';
+	import {
+		directives,
+		instructionDocs,
+		OP_GROUPS,
+		type DirectiveDoc,
+		type InstructionDoc
+	} from '$lib/instructionData';
 
-	const groups = [
+	const groups: { title: string; docs: (InstructionDoc | DirectiveDoc)[] }[] = [
 		...OP_GROUPS.map(({ title, ops }) => ({
 			title,
 			docs: ops.map((op) => instructionDocs[op])
@@ -75,7 +81,17 @@
 							{#each docs as doc (doc.name)}
 								<tr>
 									<th scope="row"><code>{doc.format}</code></th>
-									<td>{doc.description}</td>
+									<td>
+										{doc.description}
+										{#if 'codes' in doc && doc.codes}
+											<dl class="codes">
+												{#each doc.codes as [code, action] (code)}
+													<dt><code>{code}</code></dt>
+													<dd>{action}</dd>
+												{/each}
+											</dl>
+										{/if}
+									</td>
 								</tr>
 							{/each}
 						{/each}
@@ -143,6 +159,11 @@
 		gap: 0.375rem 1rem;
 		align-items: baseline;
 		margin: 0;
+	}
+
+	.codes {
+		gap: 0 0.75rem;
+		margin-top: 0.25rem;
 	}
 
 	dd {

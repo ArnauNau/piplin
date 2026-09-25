@@ -16,7 +16,14 @@ import type { Cycle, Request, Run, Simulator, Wait as EngineWait, Work } from '.
 
 export const MAX_CYCLES = 1000;
 
-const PREDICTORS = { none: 'never_taken', '1bit': 'one_bit', '2bit': 'two_bit' } as const;
+const PREDICTORS = {
+	none: 'never_taken',
+	taken: 'always_taken',
+	'1bit': 'one_bit',
+	'2bit': 'two_bit'
+} as const;
+
+const READS = [5, 8, 12]; // system calls that read
 
 type StageKey = keyof Cycle['stages'];
 const STAGES: [StageKey, StageName][] = [
@@ -52,18 +59,21 @@ function toRequest(source: string, config: Config): Request {
 	return {
 		source: withKnownRegisters(source),
 		registers: config.initialRegisters,
+		input: config.input,
 		openMemory: true,
 		maxCycles: MAX_CYCLES,
 		config: {
 			latencies: {
 				alu: config.latencies.alu,
 				multiply: config.latencies.mul,
+				divide: config.latencies.div,
 				memory: config.latencies.mem
 			},
 			forwarding: config.forwarding,
 			splitRegisterFile: config.regFileTransparency,
 			predictor: PREDICTORS[config.branchPredictor],
-			firstGuessTaken: config.predictorInitial === 'taken'
+			firstGuessTaken: config.predictorInitial === 'taken',
+			branchStage: config.branchStage
 		}
 	};
 }
@@ -110,7 +120,11 @@ function toWait(wait: EngineWait): Wait {
 	return wait.kind === 'data' ? { ...wait, register: canonical(wait.register) } : wait;
 }
 
-export function toResult(run: Run, source: string): SimulationResult {
+export function toResult(
+	run: Run,
+	source: string,
+	fetchWaits: Config['fetchWaits'] = 'after'
+): SimulationResult {
 	const instructions = toInstructions(run, source);
 	const first = run.program.instructions[0]?.address ?? 0;
 	const trace: ExecutionInstance[] = [];
@@ -129,6 +143,8 @@ export function toResult(run: Run, source: string): SimulationResult {
 		},
 		memoryWrites: [],
 		accesses: [],
+		output: [],
+		readsInput: false,
 		status: run.status
 	};
 
@@ -144,8 +160,8 @@ export function toResult(run: Run, source: string): SimulationResult {
 
 	run.cycles.forEach((state, i) => {
 		const cycle = i + 1;
-		// Waits say why an instruction could not leave after the cycle before. All of them are drawn
-		// between F and D. In decode it is before the work, so the reason comes from the next cycle.
+		// Waits say why an instruction could not leave after the cycle before. In decode they are
+		// drawn before the work, so the reason comes from the next cycle. In fetch it can be both.
 		const next = run.cycles[i + 1]?.waits ?? (cycle === run.cycles.length && run.nextWaits);
 
 		for (const [key, stage] of STAGES) {
@@ -153,7 +169,8 @@ export function toResult(run: Run, source: string): SimulationResult {
 			if (!work) continue;
 			const instance = instanceOf(work, cycle);
 			const isWaiting =
-				(key === 'fetch' && state.waits?.fetch) ||
+				(key === 'fetch' && fetchWaits === 'after' && state.waits?.fetch) ||
+				(key === 'fetch' && fetchWaits === 'before' && next && next.fetch) ||
 				(key === 'decode' && next && next.decode);
 			const entry: CycleEntry = { stage: isWaiting ? 'stall' : stage };
 			if (isWaiting) {
@@ -170,7 +187,6 @@ export function toResult(run: Run, source: string): SimulationResult {
 		}
 
 		for (const forward of state.forwards ?? []) {
-			if (forward.toStage !== 'execute') continue;
 			const entry = trace[forward.to].timeline.at(-1);
 			(entry!.forwardingFrom ??= []).push({
 				fromExecution: forward.from,
@@ -187,12 +203,13 @@ export function toResult(run: Run, source: string): SimulationResult {
 		}
 		if (state.access) {
 			const { by, kind, address, size, value } = state.access;
-			trace[by].access = { kind, address, size, value: value | 0 };
+			const unwritten = kind === 'load' && state.unwritten !== undefined;
+			trace[by].access = { kind, address, size, value: value | 0, unwritten };
 			result.accesses.push({ cycle, address, size });
 		}
 		if (state.branch) {
 			const { by, isTaken, guessedRight } = state.branch;
-			trace[by].guess = { taken: isTaken, right: guessedRight };
+			trace[by].guess = { cycle, taken: isTaken, right: guessedRight };
 		}
 		for (const { register, value } of state.writes ?? []) {
 			const write = { register: canonical(register), value: value | 0 };
@@ -201,6 +218,10 @@ export function toResult(run: Run, source: string): SimulationResult {
 			if (writer) trace[writer.id].writes.push(write);
 		}
 		if (state.stored) result.memoryWrites.push({ cycle, ...state.stored });
+		if (state.output !== undefined) {
+			result.output.push({ cycle, text: state.output });
+			if (state.stages.writeBack) trace[state.stages.writeBack.id].output = state.output;
+		}
 
 		// What is discarded is gone in the next cycle. It is drawn there once more, crossed out.
 		if (state.discard) {
@@ -214,6 +235,19 @@ export function toResult(run: Run, source: string): SimulationResult {
 			}
 		}
 	});
+
+	// a system call says what it wants in $v0
+	const values = { ...result.start };
+	let done = 0;
+	for (const { instruction, start, timeline } of trace) {
+		if (instruction.kind !== 'system_call') continue;
+		const end = start + timeline.length - 1;
+		for (; result.registerWrites[done]?.cycle < end; done++) {
+			const { register, value } = result.registerWrites[done];
+			values[register] = value;
+		}
+		if (READS.includes(values.$2)) result.readsInput = true;
+	}
 	return result;
 }
 

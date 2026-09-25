@@ -36,6 +36,8 @@
 	--stage-bubble: #222222;
 	--forwarding-indicator: #fff200;
 
+	--warned: #ffd21f;
+
 	/* Better and worse, for comparisons */
 	--better: #4fd58a;
 	--worse: #ffa94d;
@@ -71,6 +73,7 @@
 		--stage-stall-text: #33383c;
 		--stage-bubble: #e2e5e7;
 		--forwarding-indicator: #14181b;
+		--warned: #14181b;
 		--better: #0b7a3e;
 		--worse: #a04a00;
 		--error-text: #b32020;

@@ -21,9 +21,9 @@ export interface Simulation {
 	remarks: Remark[]; // about a program that works
 }
 
-function toSimulation(run: Run, source: string): Simulation | null {
+function toSimulation(run: Run, source: string, config: Config): Simulation | null {
 	if (run.program.instructions.length === 0) return null;
-	const result = toResult(run, source);
+	const result = toResult(run, source, config.fetchWaits);
 	const { instructions } = result;
 	return {
 		instructions,
@@ -66,7 +66,7 @@ function createAppState() {
 			return;
 		}
 		errors = [];
-		simulation = toSimulation(outcome.run, code);
+		simulation = toSimulation(outcome.run, code, config);
 	}
 
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -137,7 +137,7 @@ function createAppState() {
 
 		/** Shows the default program from a run made beforehand, when the page was built. */
 		begin(run: Run) {
-			if (!engine && code === DEFAULT_CODE) simulation = toSimulation(run, code);
+			if (!engine && code === DEFAULT_CODE) simulation = toSimulation(run, code, config);
 		},
 
 		/** From here on, the page can run programs. */
@@ -162,12 +162,20 @@ function createAppState() {
 		},
 
 		resetConfig() {
-			this.updateConfig('reset', defaultConfig());
+			this.updateConfig('reset', { ...defaultConfig(), input: config.input });
+		},
+
+		/** What the program will find when it reads. It belongs to it, and is not a setting. */
+		setInput(input: string) {
+			config = { ...config, input };
+			simulate();
+			edited();
 		},
 
 		loadExample(exampleCode: string) {
 			if (exampleCode === code) return;
 			keepPrevious();
+			config = { ...config, input: '' };
 			sharedNotice = false;
 			programsOpened++;
 			this.code = exampleCode;

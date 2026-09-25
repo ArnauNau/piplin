@@ -11,7 +11,11 @@
 	const app = getAppState();
 
 	const latencies: { key: keyof Config['latencies']; label: string; tip: string }[] = [
-		{ key: 'alu', label: 'ALU', tip: 'Cycles that execute takes, except for MUL' },
+		{
+			key: 'alu',
+			label: 'ALU',
+			tip: 'Execute cycles for everything except MUL and DIV'
+		},
 		{ key: 'mul', label: 'MUL', tip: 'Execute cycles for multiplications' },
 		{ key: 'mem', label: 'MEM', tip: 'Memory cycles for loads and stores' }
 	];
@@ -70,13 +74,14 @@
 	<div class="group">
 		<h2>Branch guess</h2>
 		<span
-			data-tip="None always guesses that the branch is not taken. The others remember what it did before"
+			data-tip="None guesses that no branch is taken, and Always that all are. The others remember what each one did before"
 		>
 			<Choice
 				label="Branch predictor"
 				value={app.config.branchPredictor}
 				options={[
 					{ value: 'none', label: 'None' },
+					{ value: 'taken', label: 'Always' },
 					{ value: '1bit', label: '1-bit' },
 					{ value: '2bit', label: '2-bit' }
 				]}
@@ -86,7 +91,8 @@
 		<span data-tip="The guess for a branch that has not run yet">
 			<Choice
 				label="First guess"
-				disabled={app.config.branchPredictor === 'none'}
+				disabled={app.config.branchPredictor === 'none' ||
+					app.config.branchPredictor === 'taken'}
 				value={app.config.predictorInitial}
 				options={[
 					{ value: 'not-taken', label: 'Not taken' },
@@ -133,6 +139,44 @@
 			</div>
 		</Popover>
 	</div>
+
+	<Popover label="More">
+		<div class="more">
+			<span>Cycles to divide</span>
+			<NumberField
+				steps
+				min={1}
+				max={MAX_LATENCY}
+				label="DIV cycles"
+				value={app.config.latencies.div}
+				onchange={(div) =>
+					app.updateConfig('div', { latencies: { ...app.config.latencies, div } })}
+			/>
+
+			<span>Branches are decided in</span>
+			<Choice
+				label="Stage where branches are decided"
+				value={app.config.branchStage}
+				options={[
+					{ value: 'decode', label: 'Decode' },
+					{ value: 'execute', label: 'Execute' },
+					{ value: 'memory', label: 'Memory' }
+				]}
+				onchange={(branchStage) => app.updateConfig('branch-stage', { branchStage })}
+			/>
+
+			<span>What waits in fetch is drawn</span>
+			<Choice
+				label="Where to draw what waits in fetch"
+				value={app.config.fetchWaits}
+				options={[
+					{ value: 'after', label: 'F ** D' },
+					{ value: 'before', label: '** F D' }
+				]}
+				onchange={(fetchWaits) => app.updateConfig('fetch-waits', { fetchWaits })}
+			/>
+		</div>
+	</Popover>
 </div>
 
 <style>
@@ -178,6 +222,16 @@
 		align-items: center;
 		justify-content: space-between;
 		font-family: var(--font-mono);
+		font-size: 0.75rem;
+	}
+
+	.more {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 0.5rem 1rem;
+		align-items: center;
+		justify-items: start;
+		padding: 0.75rem;
 		font-size: 0.75rem;
 	}
 

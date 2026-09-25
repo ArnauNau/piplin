@@ -77,6 +77,8 @@
 
 	.panel {
 		position: fixed;
+		width: max-content;
+		max-width: calc(100vw - 16px);
 		margin: 0;
 		padding: 0;
 		overflow-y: auto;

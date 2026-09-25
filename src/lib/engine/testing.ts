@@ -13,7 +13,7 @@ export function run(code: string, updates: Partial<Config> = {}): SimulationResu
 			outcome.errors.map(({ line, message }) => `${line}: ${message}`).join('\n')
 		);
 	}
-	return toResult(outcome.run, code);
+	return toResult(outcome.run, code, updates.fetchWaits);
 }
 
 /** The messages about a program that doesn't assemble. */

@@ -15,12 +15,16 @@ function isRegisterValue(value: unknown): value is number {
 export interface SavedConfig {
 	alu: number;
 	mul: number;
+	div: number;
 	mem: number;
 	exToEx: boolean;
 	memToEx: boolean;
 	predictor: Config['branchPredictor'];
 	firstGuess: Config['predictorInitial'];
 	transparency: boolean;
+	branchStage: Config['branchStage'];
+	fetchWaits: Config['fetchWaits'];
+	input: string;
 	registers: Record<string, number>;
 }
 
@@ -31,6 +35,9 @@ export function saveConfig(config: Config): SavedConfig {
 		predictor: config.branchPredictor,
 		firstGuess: config.predictorInitial,
 		transparency: config.regFileTransparency,
+		branchStage: config.branchStage,
+		fetchWaits: config.fetchWaits,
+		input: config.input,
 		registers: config.initialRegisters
 	};
 }
@@ -45,6 +52,8 @@ export function loadConfig(saved: unknown): Config {
 		Number.isInteger(value) && Number(value) >= 1 && Number(value) <= MAX_LATENCY
 			? Number(value)
 			: fallback;
+	const oneOf = <T extends string>(value: unknown, options: T[], fallback: T): T =>
+		options.find((option) => option === value) ?? fallback;
 	const flag = (value: unknown, fallback: boolean) =>
 		typeof value === 'boolean' ? value : fallback;
 
@@ -61,20 +70,32 @@ export function loadConfig(saved: unknown): Config {
 		latencies: {
 			alu: latency(s.alu, config.latencies.alu),
 			mul: latency(s.mul, config.latencies.mul),
+			div: latency(s.div, config.latencies.div),
 			mem: latency(s.mem, config.latencies.mem)
 		},
 		forwarding: {
 			exToEx: flag(s.exToEx, config.forwarding.exToEx),
 			memToEx: flag(s.memToEx, config.forwarding.memToEx)
 		},
-		branchPredictor:
-			s.predictor === '1bit' || s.predictor === '2bit' ? s.predictor : config.branchPredictor,
+		branchPredictor: oneOf(
+			s.predictor,
+			['none', 'taken', '1bit', '2bit'],
+			config.branchPredictor
+		),
 		predictorInitial: s.firstGuess === 'taken' ? 'taken' : config.predictorInitial,
 		regFileTransparency: flag(s.transparency, config.regFileTransparency),
+		branchStage: oneOf(s.branchStage, ['decode', 'execute', 'memory'], config.branchStage),
+		fetchWaits: oneOf(s.fetchWaits, ['after', 'before'], config.fetchWaits),
+		input: typeof s.input === 'string' ? s.input : config.input,
 		initialRegisters: registers
 	};
 }
 
 export function sameConfig(a: Config, b: Config): boolean {
 	return JSON.stringify(saveConfig(a)) === JSON.stringify(saveConfig(b));
+}
+
+/** Whether all the settings are the same, leaving out what the program reads. */
+export function sameSettings(a: Config, b: Config): boolean {
+	return sameConfig({ ...a, input: '' }, { ...b, input: '' });
 }

@@ -5,7 +5,7 @@ export type StageName = 'F' | 'D' | 'E' | 'M' | 'W';
 /** Counts the executions in the order they were fetched. A loop gives a new one in every pass. */
 export type ExecutionId = number;
 
-export type BranchPredictorType = 'none' | '1bit' | '2bit';
+export type BranchPredictorType = 'none' | 'taken' | '1bit' | '2bit';
 
 /** Register values by canonical name: $0 to $31, HI and LO. They are signed. */
 export type RegisterFile = Record<string, number>;
@@ -60,9 +60,11 @@ export interface MemoryAccess {
 	address: number;
 	size: number; // in bytes
 	value: number;
+	unwritten?: boolean; // for a load, true if nothing was ever stored there
 }
 
 export interface Guess {
+	cycle: number; // when it was found out
 	taken: boolean;
 	right: boolean;
 }
@@ -78,6 +80,7 @@ export interface ExecutionInstance {
 	writes: { register: string; value: number }[];
 	guess?: Guess; // for branches
 	discardedBy?: ExecutionId;
+	output?: string; // what it printed
 }
 
 export interface RegisterWrite {
@@ -110,6 +113,8 @@ export interface SimulationResult {
 	data: Data;
 	memoryWrites: MemoryWrite[]; // in cycle order
 	accesses: { cycle: number; address: number; size: number }[]; // loads and stores, in cycle order
+	output: { cycle: number; text: string }[]; // what the program printed
+	readsInput: boolean;
 	status: Status;
 }
 
@@ -117,6 +122,7 @@ export interface Config {
 	latencies: {
 		alu: number; // default ALU latency (add, sub, etc.)
 		mul: number;
+		div: number;
 		mem: number;
 	};
 	forwarding: {
@@ -127,6 +133,9 @@ export interface Config {
 	predictorInitial: 'taken' | 'not-taken';
 	initialRegisters: RegisterFile; // only those that the user has set
 	regFileTransparency: boolean; //true = allow simultaneous / split-cycle, false = wait for WB
+	branchStage: 'decode' | 'execute' | 'memory'; // where branches find out where to go
+	fetchWaits: 'after' | 'before'; // draw what waits in fetch as F ** D or as ** F D
+	input: string; // what the program can read
 }
 
 export function defaultConfig(): Config {
@@ -134,6 +143,7 @@ export function defaultConfig(): Config {
 		latencies: {
 			alu: 1,
 			mul: 6,
+			div: 18,
 			mem: 2
 		},
 		forwarding: {
@@ -143,7 +153,10 @@ export function defaultConfig(): Config {
 		branchPredictor: 'none',
 		predictorInitial: 'not-taken',
 		initialRegisters: {},
-		regFileTransparency: false
+		regFileTransparency: false,
+		branchStage: 'execute',
+		fetchWaits: 'after',
+		input: ''
 	};
 }
 

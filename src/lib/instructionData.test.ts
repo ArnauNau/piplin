@@ -56,6 +56,17 @@ describe('Instruction docs', () => {
 		}
 	});
 
+	it('list system calls that exist', () => {
+		const codes = instructionDocs.SYSCALL.codes?.map(([code]) => code) ?? [];
+		expect(codes).toHaveLength(12);
+		for (const code of codes) {
+			const argument = code === '9' ? 'LI $a0, 8' : 'LA $a0, x';
+			const program = `${argument}\nLI $a1, 4\nLI $v0, ${code}\nSYSCALL\n.data\nx: .word 0`;
+			expect(run(program, { input: '7' }).status.kind).not.toBe('fault');
+		}
+		expect(run('LI $v0, 99\nSYSCALL').status.kind).toBe('fault');
+	});
+
 	it('describe directives that exist', () => {
 		for (const { name, format } of directives) {
 			const code = name === '.eqv' ? `${format}\nNOP` : `NOP\n.data\n${format}`;
