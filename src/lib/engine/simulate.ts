@@ -16,12 +16,7 @@ import type { Cycle, Request, Run, Simulator, Wait as EngineWait, Work } from '.
 
 export const MAX_CYCLES = 1000;
 
-const PREDICTORS = {
-	none: 'never_taken',
-	taken: 'always_taken',
-	'1bit': 'one_bit',
-	'2bit': 'two_bit'
-} as const;
+const PREDICTORS = { '1bit': 'one_bit', '2bit': 'two_bit' } as const;
 
 const READS = [5, 8, 12]; // system calls that read
 
@@ -56,6 +51,8 @@ export function withKnownRegisters(source: string): string {
 }
 
 function toRequest(source: string, config: Config): Request {
+	const { branchPredictor, predictorInitial } = config;
+	const predictsTaken = predictorInitial === 'taken';
 	return {
 		source: withKnownRegisters(source),
 		registers: config.initialRegisters,
@@ -71,8 +68,13 @@ function toRequest(source: string, config: Config): Request {
 			},
 			forwarding: config.forwarding,
 			splitRegisterFile: config.regFileTransparency,
-			predictor: PREDICTORS[config.branchPredictor],
-			firstGuessTaken: config.predictorInitial === 'taken',
+			predictor:
+				branchPredictor !== 'none'
+					? PREDICTORS[branchPredictor]
+					: predictsTaken
+						? 'always_taken'
+						: 'never_taken',
+			firstGuessTaken: predictsTaken,
 			branchStage: config.branchStage
 		}
 	};

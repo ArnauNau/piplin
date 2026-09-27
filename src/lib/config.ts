@@ -20,7 +20,7 @@ export interface SavedConfig {
 	exToEx: boolean;
 	memToEx: boolean;
 	predictor: Config['branchPredictor'];
-	firstGuess: Config['predictorInitial'];
+	prediction: Config['predictorInitial'];
 	transparency: boolean;
 	branchStage: Config['branchStage'];
 	fetchWaits: Config['fetchWaits'];
@@ -33,7 +33,7 @@ export function saveConfig(config: Config): SavedConfig {
 		...config.latencies,
 		...config.forwarding,
 		predictor: config.branchPredictor,
-		firstGuess: config.predictorInitial,
+		prediction: config.predictorInitial,
 		transparency: config.regFileTransparency,
 		branchStage: config.branchStage,
 		fetchWaits: config.fetchWaits,
@@ -57,6 +57,10 @@ export function loadConfig(saved: unknown): Config {
 	const flag = (value: unknown, fallback: boolean) =>
 		typeof value === 'boolean' ? value : fallback;
 
+	const predictor = oneOf(s.predictor, ['none', '1bit', '2bit'], config.branchPredictor);
+	// Before 0.6 it was called firstGuess, and meant nothing without a predictor
+	const prediction = s.prediction ?? (predictor === 'none' ? undefined : s.firstGuess);
+
 	const registers: RegisterFile = {};
 	if (typeof s.registers === 'object' && s.registers !== null) {
 		for (const [name, value] of Object.entries(s.registers)) {
@@ -77,12 +81,8 @@ export function loadConfig(saved: unknown): Config {
 			exToEx: flag(s.exToEx, config.forwarding.exToEx),
 			memToEx: flag(s.memToEx, config.forwarding.memToEx)
 		},
-		branchPredictor: oneOf(
-			s.predictor,
-			['none', 'taken', '1bit', '2bit'],
-			config.branchPredictor
-		),
-		predictorInitial: s.firstGuess === 'taken' ? 'taken' : config.predictorInitial,
+		branchPredictor: predictor,
+		predictorInitial: oneOf(prediction, ['not-taken', 'taken'], config.predictorInitial),
 		regFileTransparency: flag(s.transparency, config.regFileTransparency),
 		branchStage: oneOf(s.branchStage, ['decode', 'execute', 'memory'], config.branchStage),
 		fetchWaits: oneOf(s.fetchWaits, ['after', 'before'], config.fetchWaits),

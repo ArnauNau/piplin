@@ -5,16 +5,24 @@
 	const app = getAppState();
 
 	const summary = $derived.by(() => {
-		const { latencies, forwarding, branchPredictor, regFileTransparency, branchStage } =
-			app.config;
+		const {
+			latencies,
+			forwarding,
+			branchPredictor,
+			predictorInitial,
+			regFileTransparency,
+			branchStage
+		} = app.config;
 		const paths = [forwarding.exToEx && 'EX→EX', forwarding.memToEx && 'MEM→EX'].filter(
 			Boolean
 		);
-		const predictors = { none: 'no', taken: 'always-taken', '1bit': '1-bit', '2bit': '2-bit' };
+		const prediction = predictorInitial === 'taken' ? 'taken' : 'not taken';
 		return [
-			`ALU ${latencies.alu}, MUL ${latencies.mul}, MEM ${latencies.mem} cycles`,
+			`ALU ${latencies.alu}, MUL ${latencies.mul}, DIV ${latencies.div}, MEM ${latencies.mem} cycles`,
 			paths.length > 0 ? `forwarding ${paths.join(' and ')}` : 'no forwarding',
-			`${predictors[branchPredictor]} branch prediction`,
+			branchPredictor === 'none'
+				? `branches assumed ${prediction}`
+				: `${branchPredictor.replace('bit', '-bit')} predictor, starting at ${prediction}`,
 			...(regFileTransparency ? ['same-cycle register read'] : []),
 			...(branchStage === 'execute' ? [] : [`branches decided in ${branchStage}`])
 		].join(' · ');

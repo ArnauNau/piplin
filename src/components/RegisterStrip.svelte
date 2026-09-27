@@ -74,7 +74,7 @@
 
 {#if simulation && registers.length + addresses.length > 0}
 	<section class="strip" aria-label="Registers and memory">
-		<h2>{isEnd ? 'At the end' : `After cycle ${cycle}`}</h2>
+		<h2>{isEnd ? 'Register values' : `After cycle ${cycle}`}</h2>
 		<ul>
 			{#each registers as { reg, name, width } (reg)}
 				<li class={{ changed: !isEnd && written.has(reg) }}>

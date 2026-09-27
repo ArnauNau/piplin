@@ -126,8 +126,9 @@ describe('Settings', () => {
 		expect(costs).toEqual([1, 2, 3]);
 	});
 
-	it('can guess that every branch is taken', () => {
-		expect(run(loop, { branchPredictor: 'taken' }).guesses).toEqual({ total: 3, wrong: 1 });
+	it('predict the same for every branch without a predictor', () => {
+		expect(run(loop, { predictorInitial: 'taken' }).guesses).toEqual({ total: 3, wrong: 1 });
+		expect(run(loop).guesses).toEqual({ total: 3, wrong: 2 });
 	});
 
 	it('say how long a division takes', () => {

@@ -2,13 +2,25 @@
 	let {
 		checked,
 		label,
+		hideLabel = false,
 		onchange
-	}: { checked: boolean; label: string; onchange: (checked: boolean) => void } = $props();
+	}: {
+		checked: boolean;
+		label: string;
+		hideLabel?: boolean; // when there is a text next to it that says the same
+		onchange: (checked: boolean) => void;
+	} = $props();
 </script>
 
-<button type="button" role="switch" aria-checked={checked} onclick={() => onchange(!checked)}>
+<button
+	type="button"
+	role="switch"
+	aria-checked={checked}
+	aria-label={hideLabel ? label : undefined}
+	onclick={() => onchange(!checked)}
+>
 	<span class="track"></span>
-	{label}
+	{hideLabel ? '' : label}
 </button>
 
 <style>

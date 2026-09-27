@@ -5,7 +5,7 @@ export type StageName = 'F' | 'D' | 'E' | 'M' | 'W';
 /** Counts the executions in the order they were fetched. A loop gives a new one in every pass. */
 export type ExecutionId = number;
 
-export type BranchPredictorType = 'none' | 'taken' | '1bit' | '2bit';
+export type BranchPredictorType = 'none' | '1bit' | '2bit';
 
 /** Register values by canonical name: $0 to $31, HI and LO. They are signed. */
 export type RegisterFile = Record<string, number>;
@@ -130,7 +130,7 @@ export interface Config {
 		memToEx: boolean;
 	};
 	branchPredictor: BranchPredictorType;
-	predictorInitial: 'taken' | 'not-taken';
+	predictorInitial: 'taken' | 'not-taken'; // without a predictor, it is always the prediction
 	initialRegisters: RegisterFile; // only those that the user has set
 	regFileTransparency: boolean; //true = allow simultaneous / split-cycle, false = wait for WB
 	branchStage: 'decode' | 'execute' | 'memory'; // where branches find out where to go

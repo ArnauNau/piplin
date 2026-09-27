@@ -75,12 +75,7 @@
 			{/if}
 			{#if result.guesses.total > 0}
 				<span>
-					{result.guesses.wrong} of {plural(
-						result.guesses.total,
-						'branch guess',
-						'branch guesses'
-					)}
-					wrong
+					{result.guesses.wrong} of {plural(result.guesses.total, 'branch', 'branches')} mispredicted
 				</span>
 			{/if}
 		{/if}

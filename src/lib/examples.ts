@@ -53,9 +53,9 @@ ADDI $7, $0, 1`
 	},
 	{
 		id: 'branch',
-		name: 'Wrong guess',
+		name: 'Misprediction',
 		about: 'A branch that flushes what follows',
-		code: `# BEQ jumps, against the guess, so
+		code: `# BEQ jumps, against the prediction:
 # what was fetched is flushed.
 ADDI $1, $0, 5
 ADDI $2, $0, 5
@@ -70,7 +70,7 @@ SUB $5, $1, $2`
 		name: 'Loop',
 		about: 'Branch prediction in a loop',
 		code: `# Counts down from 5. Try the 1-bit
-# and 2-bit branch guesses.
+# and 2-bit branch predictors.
 ADDI $1, $0, 5
 loop:
 ADDI $1, $1, -1

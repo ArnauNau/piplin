@@ -104,7 +104,7 @@
 	<title>Piplin: MIPS pipeline visualizer</title>
 	<meta
 		name="description"
-		content="Write MIPS assembly and see how it goes through a five-stage pipeline, with every stall, forward and wrong branch guess explained."
+		content="Write MIPS assembly and see how it goes through a five-stage pipeline, with every stall, forward and misprediction explained."
 	/>
 </svelte:head>
 

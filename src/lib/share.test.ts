@@ -30,6 +30,13 @@ describe('Shared links', () => {
 		expect(fromHash(toHash({ code: 'NOP', config: defaultConfig() }).slice(0, -3))).toBeNull();
 	});
 
+	it('from before 0.6 keep the prediction they had', () => {
+		const old = (settings: object) => loadConfig(settings).predictorInitial;
+		expect(old({ predictor: '1bit', firstGuess: 'taken' })).toBe('taken');
+		// it had no effect without a predictor, so it must not have one now
+		expect(old({ predictor: 'none', firstGuess: 'taken' })).toBe('not-taken');
+	});
+
 	it('cannot bring in settings out of range', () => {
 		const config = loadConfig({
 			alu: 0,

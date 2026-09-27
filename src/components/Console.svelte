@@ -20,12 +20,12 @@
 {#if result && (result.output.length > 0 || reads)}
 	<section aria-label="Console">
 		{#if result.output.length > 0}
-			<h2>Prints</h2>
+			<h2>Output</h2>
 			<pre>{join(printed)}<span class="pending">{join(pending)}</span></pre>
 		{/if}
 		{#if reads}
 			<label>
-				<span class="title">Reads</span>
+				<span class="title">Input</span>
 				<textarea
 					rows={Math.min(3, app.config.input.split('\n').length)}
 					value={app.config.input}

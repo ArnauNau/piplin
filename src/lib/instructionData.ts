@@ -723,7 +723,7 @@ const all: InstructionDoc[] = [
 		name: 'B',
 		format: 'label',
 		description:
-			'Jumps to label, always. Unlike J, it is a branch: it has to be guessed, and it is resolved later.',
+			'Jumps to label, always. Unlike J, it is a branch: it has to be predicted, and it is resolved later.',
 		operation: 'PC ← label',
 		example: 'loop'
 	}),

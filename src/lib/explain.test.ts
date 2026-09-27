@@ -49,7 +49,7 @@ const CONFIGS: Partial<Config>[] = [
 	{},
 	{ forwarding: { exToEx: false, memToEx: false } },
 	{ forwarding: { exToEx: false, memToEx: true }, regFileTransparency: true },
-	{ branchPredictor: 'taken', branchStage: 'decode' },
+	{ predictorInitial: 'taken', branchStage: 'decode' },
 	{ branchStage: 'memory', fetchWaits: 'before' },
 	{ branchPredictor: '2bit', latencies: { alu: 2, mul: 4, div: 5, mem: 3 } }
 ];
@@ -141,7 +141,7 @@ describe('Explanations', () => {
 			.flat()
 			.find((c) => c.kind === 'flush')!;
 		const flush = explain(sim, 1, cycle);
-		expect(flush?.text).toContain('BEQ was guessed wrong');
+		expect(flush?.text).toContain('BEQ was mispredicted');
 		expect(flush?.links[0].from.exec).toBe(0);
 	});
 

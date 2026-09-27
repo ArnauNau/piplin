@@ -266,8 +266,8 @@ function explainGuess(instance: ExecutionInstance): Part[][] {
 		[`${comparison}, so the branch is ${guess.taken ? 'taken' : 'not taken'}.`],
 		[
 			guess.right
-				? 'The guess was right.'
-				: 'The guess was wrong: what was fetched after it is discarded.'
+				? 'Predicted correctly.'
+				: 'Mispredicted: the instructions fetched after it are flushed.'
 		]
 	];
 }
@@ -470,7 +470,7 @@ function explainDiscard(result: SimulationResult, instance: ExecutionInstance, c
 		[
 			"Shouldn't have been fetched: ",
 			op(culprit.instruction),
-			isBranch ? ' was guessed wrong.' : ' jumps somewhere else.'
+			isBranch ? ' was mispredicted.' : ' jumps somewhere else.'
 		]
 	];
 	const from = { exec: culprit.executionId, cycle: cycle - 1 };

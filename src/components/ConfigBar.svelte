@@ -17,6 +17,7 @@
 			tip: 'Execute cycles for everything except MUL and DIV'
 		},
 		{ key: 'mul', label: 'MUL', tip: 'Execute cycles for multiplications' },
+		{ key: 'div', label: 'DIV', tip: 'Execute cycles for divisions' },
 		{ key: 'mem', label: 'MEM', tip: 'Memory cycles for loads and stores' }
 	];
 
@@ -72,53 +73,82 @@
 	</div>
 
 	<div class="group">
-		<h2>Branch guess</h2>
+		<h2>Branch predictor</h2>
 		<span
-			data-tip="None guesses that no branch is taken, and Always that all are. The others remember what each one did before"
+			data-tip="None always assumes the same. 1-bit and 2-bit learn from each branch's history"
 		>
 			<Choice
 				label="Branch predictor"
 				value={app.config.branchPredictor}
 				options={[
 					{ value: 'none', label: 'None' },
-					{ value: 'taken', label: 'Always' },
 					{ value: '1bit', label: '1-bit' },
 					{ value: '2bit', label: '2-bit' }
 				]}
 				onchange={(value) => app.updateConfig('predictor', { branchPredictor: value })}
 			/>
 		</span>
-		<span data-tip="The guess for a branch that has not run yet">
+		<span
+			data-tip={app.config.branchPredictor === 'none'
+				? 'The prediction for every branch'
+				: 'First prediction for each branch'}
+		>
 			<Choice
-				label="First guess"
-				disabled={app.config.branchPredictor === 'none' ||
-					app.config.branchPredictor === 'taken'}
+				label="Prediction"
 				value={app.config.predictorInitial}
 				options={[
 					{ value: 'not-taken', label: 'Not taken' },
 					{ value: 'taken', label: 'Taken' }
 				]}
-				onchange={(value) => app.updateConfig('first-guess', { predictorInitial: value })}
+				onchange={(value) => app.updateConfig('prediction', { predictorInitial: value })}
 			/>
 		</span>
 	</div>
 
-	<div class="group">
-		<h2>Registers</h2>
-		<span data-tip="A register can be written and read in the same cycle">
+	<Popover label="More">
+		<div class="more">
+			<span title="The stage that resolves branches">Branch decision</span>
+			<Choice
+				label="Branch decision"
+				value={app.config.branchStage}
+				options={[
+					{ value: 'decode', label: 'Decode' },
+					{ value: 'execute', label: 'Execute' },
+					{ value: 'memory', label: 'Memory' }
+				]}
+				onchange={(branchStage) => app.updateConfig('branch-stage', { branchStage })}
+			/>
+
+			<span title="How to draw an instruction that waits in fetch">Wait format</span>
+			<Choice
+				label="Wait format"
+				value={app.config.fetchWaits}
+				options={[
+					{ value: 'after', label: 'F ** D' },
+					{ value: 'before', label: '** F D' }
+				]}
+				onchange={(fetchWaits) => app.updateConfig('fetch-waits', { fetchWaits })}
+			/>
+
+			<span title="Whether a register can be read in the cycle that writes it">
+				Same-cycle register read/write
+			</span>
 			<Switch
-				label="Same-cycle read"
+				label="Same-cycle register read/write"
+				hideLabel
 				checked={app.config.regFileTransparency}
 				onchange={(on) => app.updateConfig('transparency', { regFileTransparency: on })}
 			/>
-		</span>
-		<Popover label="Start values">
+		</div>
+
+		<div class="start">
+			<h3>Initial register values</h3>
 			<div class="registers">
 				{#each registers as reg (reg)}
 					<label>
 						<span>{app.simulation?.registerNames.get(reg) ?? reg}</span>
 						<NumberField
-							label="Start value of {reg}"
+							label="Initial value of {reg}"
 							min={MIN_VALUE}
 							max={MAX_VALUE}
 							value={app.config.initialRegisters[reg] ??
@@ -137,44 +167,6 @@
 					<p>The program uses no registers yet.</p>
 				{/each}
 			</div>
-		</Popover>
-	</div>
-
-	<Popover label="More">
-		<div class="more">
-			<span>Cycles to divide</span>
-			<NumberField
-				steps
-				min={1}
-				max={MAX_LATENCY}
-				label="DIV cycles"
-				value={app.config.latencies.div}
-				onchange={(div) =>
-					app.updateConfig('div', { latencies: { ...app.config.latencies, div } })}
-			/>
-
-			<span>Branches are decided in</span>
-			<Choice
-				label="Stage where branches are decided"
-				value={app.config.branchStage}
-				options={[
-					{ value: 'decode', label: 'Decode' },
-					{ value: 'execute', label: 'Execute' },
-					{ value: 'memory', label: 'Memory' }
-				]}
-				onchange={(branchStage) => app.updateConfig('branch-stage', { branchStage })}
-			/>
-
-			<span>What waits in fetch is drawn</span>
-			<Choice
-				label="Where to draw what waits in fetch"
-				value={app.config.fetchWaits}
-				options={[
-					{ value: 'after', label: 'F ** D' },
-					{ value: 'before', label: '** F D' }
-				]}
-				onchange={(fetchWaits) => app.updateConfig('fetch-waits', { fetchWaits })}
-			/>
 		</div>
 	</Popover>
 </div>
@@ -212,9 +204,7 @@
 	.registers {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
-		gap: 0.375rem 1rem;
-		width: min(17.5rem, 90vw);
-		padding: 0.75rem;
+		gap: 0.375rem 1.5rem;
 	}
 
 	.registers label {
@@ -233,6 +223,17 @@
 		justify-items: start;
 		padding: 0.75rem;
 		font-size: 0.75rem;
+	}
+
+	.start {
+		padding: 0.75rem;
+		border-top: 1px solid var(--border-color);
+	}
+
+	h3 {
+		margin-bottom: 0.5rem;
+		font-size: 0.75rem;
+		font-weight: 400;
 	}
 
 	.registers p {

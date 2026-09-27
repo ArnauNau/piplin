@@ -34,10 +34,11 @@ Registers can be written as `$8` or `$t0`.
 
 The settings are above the grid:
 
-- **Stage Latencies**: Configure how many cycles the ALU, the multiplier, the divider and memory take.
-- **Forwarding Paths**: Enable or disable specific forwarding bypasses.
-- **Branch Guess**: Never, always, or with a `1-bit` or `2-bit` predictor and its first guess. Branches can be decided in decode, execute or memory.
-- **Registers**: Allow reading a register in the cycle it is written, and set start values.
+- **Latencies**: cycles for ALU, MUL, DIV and memory.
+- **Forwarding**: EX→EX and MEM→EX, on or off.
+- **Branch predictor**: None, 1-bit or 2-bit. None always assumes the same. 1-bit and 2-bit start from that prediction and learn.
+- **Branch decision**: in decode, execute or memory.
+- **Registers**: initial values, and whether one can be read in the cycle that writes it.
 
 ## Tech Stack
 
