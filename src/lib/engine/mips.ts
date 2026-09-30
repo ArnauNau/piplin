@@ -289,6 +289,310 @@ interface Exports {
 	answerPointer(): number;
 }
 
+// The request and the answer are 32-bit numbers in a row, with the bytes of a text packed into them.
+// src/service.zig reads one and writes the other, so what changes here has to change there. The names
+// are in the order of the numbers they stand for.
+
+const HEADER_SIZE = 40; // in numbers
+const TEXT_START = 0x00400000;
+const DATA_START = 0x10010000;
+
+const REGISTERS =
+	'zero at v0 v1 a0 a1 a2 a3 t0 t1 t2 t3 t4 t5 t6 t7 s0 s1 s2 s3 s4 s5 s6 s7 t8 t9 k0 k1 gp sp fp ra'
+		.split(' ')
+		.map((name) => `$${name}`)
+		.concat('HI', 'LO');
+const PREDICTORS = ['never_taken', 'always_taken', 'one_bit', 'two_bit'] as const;
+const STAGES = ['fetch', 'decode', 'execute', 'memory', 'write_back'] as const;
+const WAIT_KINDS = ['data', 'occupied', 'system_call'] as const;
+const WAIT_REASONS = ['loading', 'computing', 'no_forwarding'] as const;
+const KINDS = 'alu load store branch jump jump_register system_call nop invalid'.split(
+	' '
+) as Instruction['kind'][];
+const UNITS = ['alu', 'multiplier', 'divider'] as const;
+const STATUSES = ['running', 'needs_input', 'exited', 'finished', 'fault'] as const;
+const LOST_CAUSES =
+	'start data_hazard busy_execute busy_memory system_call control_hazard end'.split(
+		' '
+	) as LostCause[];
+
+function indexOfRegister(name: string): number {
+	const bare = name.replace(/^\$+/, '').toLowerCase();
+	const index = /^\d{1,2}$/.test(bare)
+		? Number(bare)
+		: REGISTERS.indexOf(`$${bare === 's8' ? 'fp' : bare}`);
+	if (index < 0 || index > 31) throw new Error(`there is no register ${name}`);
+	return index;
+}
+
+function check(what: string, value: number, min: number, max: number): number {
+	if (!Number.isInteger(value) || value < min || value > max) {
+		throw new Error(`${what} has to be a whole number from ${min} to ${max}`);
+	}
+	return value;
+}
+
+function encode({ source, input = '', registers = {}, ...rest }: Request): Uint8Array {
+	const { openMemory = false, maxCycles = 10_000, config = {} } = rest;
+	const { forwarding = {}, latencies = {}, predictor = 'never_taken' } = config;
+	const texts = [source, input].map((text) => new TextEncoder().encode(text));
+
+	const bytes = new Uint8Array(HEADER_SIZE * 4 + texts[0].length + texts[1].length);
+	const header = new Uint32Array(bytes.buffer, 0, HEADER_SIZE);
+	header[0] = texts[0].length;
+	header[1] = texts[1].length;
+	header[2] = check('maxCycles', maxCycles, 0, 0xffffffff);
+	[
+		forwarding.exToEx ?? true,
+		forwarding.memToEx ?? true,
+		config.splitRegisterFile ?? true,
+		config.firstGuessTaken ?? false,
+		openMemory
+	].forEach((flag, i) => (header[3] |= Number(flag) << i));
+	header[4] = check('predictor', PREDICTORS.indexOf(predictor), 0, PREDICTORS.length - 1);
+	header[5] = check('branchStage', STAGES.indexOf(config.branchStage ?? 'execute') - 1, 0, 2);
+	const { alu = 1, multiply = 1, divide = 1, memory = 1 } = latencies;
+	[alu, multiply, divide, memory].forEach(
+		(cycles, i) => (bytes[24 + i] = check('a latency', cycles, 0, 255))
+	);
+	for (const [name, value] of Object.entries(registers)) {
+		const index = indexOfRegister(name);
+		if (!Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff) {
+			throw new Error(`the value of ${name} doesn't fit in 32 bits`);
+		}
+		header[7] |= 1 << index;
+		header[8 + index] = value;
+	}
+	bytes.set(texts[0], HEADER_SIZE * 4);
+	bytes.set(texts[1], HEADER_SIZE * 4 + texts[0].length);
+	return bytes;
+}
+
+/** Reads an answer, one thing after another. */
+class Reader {
+	private at = 0;
+	private readonly decoder = new TextDecoder();
+
+	constructor(private readonly words: Uint32Array) {}
+
+	next(): number {
+		return this.words[this.at++];
+	}
+
+	bytes(): Uint8Array {
+		const size = this.next();
+		const start = this.words.byteOffset + this.at * 4;
+		this.at += (size + 3) >> 2;
+		return new Uint8Array(this.words.buffer, start, size);
+	}
+
+	text(): string {
+		return this.decoder.decode(this.bytes());
+	}
+
+	/** A loop, because `Array.from` takes several times longer. */
+	several<T>(count: number, read: (this: Reader, index: number) => T): T[] {
+		const items: T[] = [];
+		for (let i = 0; i < count; i++) items.push(read.call(this, i));
+		return items;
+	}
+
+	list<T>(read: (this: Reader, index: number) => T): T[] {
+		return this.several(this.next(), read);
+	}
+
+	result(): Result {
+		if (this.next() === 1) {
+			return {
+				mistakes: this.list(() => ({
+					line: this.next(),
+					column: this.next(),
+					end: this.next(),
+					message: this.text()
+				}))
+			};
+		}
+		return {
+			program: {
+				entry: this.next(),
+				instructions: this.list(this.instruction),
+				labels: this.list(() => {
+					const address = this.next();
+					return { name: this.text(), address };
+				})
+			},
+			start: {
+				registers: Object.fromEntries(REGISTERS.map((name) => [name, this.next()])),
+				data: { address: DATA_START, base64: toBase64(this.bytes()) }
+			},
+			cycles: this.cycles(),
+			nextWaits: this.waits(this.next()) ?? null,
+			status: this.status(),
+			statistics: {
+				cycles: this.next(),
+				instructions: this.next(),
+				branches: this.next(),
+				mispredicted: this.next(),
+				lost: Object.fromEntries(
+					LOST_CAUSES.map((cause) => [cause, this.next()])
+				) as Record<LostCause, number>
+			}
+		};
+	}
+
+	private instruction(index: number): Instruction {
+		const word = this.next();
+		const line = this.next();
+		const what = this.next();
+		const registers = this.next();
+		const number = this.next();
+		const text = this.text();
+
+		const kind = KINDS[what & 0xff];
+		const register = (shift: number): string | undefined =>
+			REGISTERS[(registers >>> shift) & 0xff];
+		const written = register(16);
+		const second = register(24);
+		const instruction: Instruction = {
+			address: TEXT_START + index * 4,
+			word,
+			line,
+			text,
+			name: text.split(' ', 1)[0],
+			kind,
+			reads: [register(0) ?? null, register(8) ?? null],
+			writes:
+				written === undefined ? [] : second === undefined ? [written] : [written, second]
+		};
+		if (kind === 'alu') instruction.unit = UNITS[(what >> 8) & 0xff];
+		if (what >> 16) {
+			if (kind === 'branch' || kind === 'jump') instruction.target = number;
+			else instruction.immediate = number | 0;
+		}
+		return instruction;
+	}
+
+	private cycles(): Cycle[] {
+		// The same object serves for every cycle of an instruction, unless its work has several steps.
+		const works: Work[] = [];
+		return this.list(() => {
+			const flags = this.next();
+			const stages: Cycle['stages'] = {};
+			if (flags & 1) stages.fetch = this.work(works);
+			if (flags & 2) stages.decode = this.work(works);
+			if (flags & 4) stages.execute = this.work(works);
+			if (flags & 8) stages.memory = this.work(works);
+			if (flags & 16) stages.writeBack = this.work(works);
+			const cycle: Cycle = { stages };
+			const waits = this.waits((flags >> 5) & 7);
+			if (waits) cycle.waits = waits;
+			const forwards = (flags >> 8) & 7;
+			if (forwards) cycle.forwards = this.several(forwards, this.forward);
+			if (flags & (1 << 11)) {
+				const word = this.next();
+				cycle.branch = {
+					by: word >>> 2,
+					isTaken: (word & 2) !== 0,
+					guessedRight: (word & 1) !== 0
+				};
+			}
+			if (flags & (1 << 12)) {
+				cycle.executed = { by: this.next(), operands: [this.next(), this.next()] };
+			}
+			if (flags & (1 << 13)) {
+				const by = this.next();
+				const address = this.next();
+				const what = this.next();
+				const kind = what & 1 ? 'store' : 'load';
+				cycle.access = { by, kind, address, size: what >> 1, value: this.next() };
+			}
+			if (flags & (1 << 14)) {
+				const by = this.next();
+				const what = this.next();
+				cycle.discard = {
+					by,
+					stage: STAGES[what & 0xff],
+					wrongPc: this.next(),
+					rightPc: this.next(),
+					count: what >> 8
+				};
+			}
+			if (flags & (1 << 15)) cycle.unwritten = this.next();
+			const writes = (flags >> 16) & 3;
+			if (writes) cycle.writes = this.several(writes, this.write);
+			if (flags & (1 << 18)) {
+				cycle.stored = { address: this.next(), bytes: Array.from(this.bytes()) };
+			}
+			if (flags & (1 << 19)) cycle.output = this.text();
+			return cycle;
+		});
+	}
+
+	private work(works: Work[]): Work {
+		const word = this.next();
+		const id = word >>> 1;
+		const steps = word & 1 ? this.next() : 0;
+		// They are numbered in the order of fetch, so a new one is always the next.
+		if (id === works.length) works.push({ id, pc: this.next() });
+		const work = works[id];
+		return steps ? { ...work, step: steps & 0xff, steps: steps >> 8 } : work;
+	}
+
+	private waits(flags: number): Waits | undefined {
+		if (!flags) return undefined;
+		const waits: Waits = {};
+		if (flags & 1) waits.fetch = this.wait();
+		if (flags & 2) waits.decode = this.wait();
+		if (flags & 4) waits.execute = this.wait();
+		return waits;
+	}
+
+	private wait(): Wait {
+		const what = this.next();
+		const kind = WAIT_KINDS[what & 0xff];
+		const by = this.next();
+		if (kind !== 'data') return { kind, by };
+		return {
+			kind,
+			by,
+			register: REGISTERS[what >> 16],
+			reason: WAIT_REASONS[(what >> 8) & 0xff]
+		};
+	}
+
+	private write(): { register: string; value: number } {
+		return { register: REGISTERS[this.next()], value: this.next() };
+	}
+
+	private forward(): Forward {
+		const what = this.next();
+		return {
+			register: REGISTERS[what & 0xff],
+			value: this.next(),
+			from: this.next(),
+			fromStage: STAGES[(what >> 8) & 0xff],
+			to: this.next(),
+			toStage: STAGES[what >> 16]
+		};
+	}
+
+	private status(): Status {
+		const kind = STATUSES[this.next()];
+		if (kind === 'exited') return { kind, code: this.next() };
+		if (kind !== 'fault') return { kind };
+		const pc = this.next();
+		const line = this.next();
+		const message = this.text();
+		return line ? { kind, message, pc, line } : { kind, message, pc };
+	}
+}
+
+function toBase64(bytes: Uint8Array): string {
+	let text = '';
+	for (const byte of bytes) text += String.fromCharCode(byte);
+	return btoa(text);
+}
+
 export class Simulator {
 	private instance: Exports | null = null;
 
@@ -296,24 +600,18 @@ export class Simulator {
 
 	/** Runs a program from start to end. The same request always gives the same result. */
 	run(request: Request): Result {
-		const answer = JSON.parse(this.call(JSON.stringify(request)));
-		if ('error' in answer) throw new Error(answer.error);
-		return answer;
-	}
-
-	private call(request: string): string {
+		const bytes = encode(request);
 		this.instance ??= new WebAssembly.Instance(this.module).exports as unknown as Exports;
 		const mips = this.instance;
 		try {
-			const bytes = new TextEncoder().encode(request);
 			// WebAssembly numbers are signed, and addresses are not.
 			const pointer = mips.allocate(bytes.length) >>> 0;
 			if (pointer === 0) throw new Error('not enough memory');
 			new Uint8Array(mips.memory.buffer, pointer, bytes.length).set(bytes);
 			const size = mips.run(pointer, bytes.length) >>> 0;
 			if (size === 0) throw new Error('not enough memory');
-			const answer = new Uint8Array(mips.memory.buffer, mips.answerPointer() >>> 0, size);
-			return new TextDecoder().decode(answer);
+			const answer = mips.answerPointer() >>> 0;
+			return new Reader(new Uint32Array(mips.memory.buffer, answer, size)).result();
 		} catch (error) {
 			// Its memory cannot be trusted after this, so the next call starts again.
 			this.instance = null;
