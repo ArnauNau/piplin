@@ -22,10 +22,10 @@ export interface InstructionDoc {
 
 const OPERANDS: Record<string, string> = {
 	rd: 'Destination register',
-	rs1: 'Source register',
-	rs2: 'Second source register',
+	rs: 'Source register',
+	rt: 'Second source register',
 	imm: 'Immediate value',
-	bits: 'Shift amount, from 0 to 31',
+	shamt: 'Shift amount, from 0 to 31',
 	offset: 'Bytes to add to the address',
 	label: 'Target label'
 };
@@ -59,35 +59,53 @@ function describe(
 	};
 }
 
-const reading = (format = '') => {
-	const sources = ['rs1', 'rs2'].filter((name) => format.includes(name));
+/** The registers it reads: the ones it names, except for the destination. */
+const reading = (format = '', destination = '') => {
+	const sources = ['rs', 'rt'].filter(
+		(name) => name !== destination && format.match(/\w+/g)?.includes(name)
+	);
 	return sources.length > 0 ? `Reads ${sources.join(' and ')}` : null;
 };
 
-/** Does its work in execute. */
+/** Does its work in execute. The result goes to rd, or to rt if there is a number in it. */
 const calculate = (
 	type: 'R' | 'I',
 	work: string,
 	extras: Extras,
-	{ reads = reading(extras.format), writes = 'Writes rd' as string | null } = {}
-): InstructionDoc =>
-	describe(extras, { type, stages: { F: FETCH, D: reads, E: work, M: null, W: writes } });
+	stages: { reads?: string; writes?: string } = {}
+): InstructionDoc => {
+	const destination = type === 'R' ? 'rd' : 'rt';
+	const operands: Extras['operands'] = type === 'R' ? {} : { rt: 'Destination register' };
+	return describe(
+		{ ...extras, operands: { ...operands, ...extras.operands } },
+		{
+			type,
+			stages: {
+				F: FETCH,
+				D: stages.reads ?? reading(extras.format, destination),
+				E: work,
+				M: null,
+				W: stages.writes ?? `Writes ${destination}`
+			}
+		}
+	);
+};
 
 const load = (what: string, extras: Omit<Extras, 'format'>): InstructionDoc =>
 	describe(
 		{
 			...extras,
-			format: 'rd, offset(rs1)',
-			operands: { rs1: 'Register with the address' }
+			format: 'rt, offset(rs)',
+			operands: { rt: 'Destination register', rs: 'Register with the address' }
 		},
 		{
 			type: 'I',
 			stages: {
 				F: FETCH,
-				D: 'Reads rs1',
-				E: 'Adds rs1 and offset',
+				D: 'Reads rs',
+				E: 'Adds rs and offset',
 				M: `Reads ${what} from that address`,
-				W: 'Writes rd'
+				W: 'Writes rt'
 			}
 		}
 	);
@@ -96,15 +114,15 @@ const store = (what: string, extras: Omit<Extras, 'format'>): InstructionDoc =>
 	describe(
 		{
 			...extras,
-			format: 'rs2, offset(rs1)',
-			operands: { rs1: 'Register with the address', rs2: 'Register with the value to store' }
+			format: 'rt, offset(rs)',
+			operands: { rt: 'Register with the value to store', rs: 'Register with the address' }
 		},
 		{
 			type: 'I',
 			stages: {
 				F: FETCH,
-				D: 'Reads rs1 and rs2',
-				E: 'Adds rs1 and offset',
+				D: 'Reads rs and rt',
+				E: 'Adds rs and offset',
 				M: `Writes ${what} to that address`,
 				W: null
 			}
@@ -126,101 +144,101 @@ const COMPARE_ZERO = 'Compares it with 0, and decides whether to jump';
 
 const all: InstructionDoc[] = [
 	// Arithmetic
-	calculate('R', 'Adds rs1 and rs2', {
+	calculate('R', 'Adds rs and rt', {
 		name: 'ADD',
-		format: 'rd, rs1, rs2',
-		description: 'Adds rs1 and rs2 and stores the result in rd. Stops on overflow.',
-		operation: 'R[rd] ← R[rs1] + R[rs2]',
+		format: 'rd, rs, rt',
+		description: 'Adds rs and rt and stores the result in rd. Stops on overflow.',
+		operation: 'R[rd] ← R[rs] + R[rt]',
 		example: '$1, $2, $3  # $1 = $2 + $3'
 	}),
-	calculate('R', 'Adds rs1 and rs2', {
+	calculate('R', 'Adds rs and rt', {
 		name: 'ADDU',
-		format: 'rd, rs1, rs2',
+		format: 'rd, rs, rt',
 		description: 'Like ADD, but ignores overflow.',
-		operation: 'R[rd] ← R[rs1] + R[rs2]',
+		operation: 'R[rd] ← R[rs] + R[rt]',
 		example: '$1, $2, $3  # $1 = $2 + $3'
 	}),
-	calculate('I', 'Adds rs1 and imm', {
+	calculate('I', 'Adds rs and imm', {
 		name: 'ADDI',
-		format: 'rd, rs1, imm',
-		description: 'Adds imm to rs1 and stores the result in rd. Stops on overflow.',
-		operation: 'R[rd] ← R[rs1] + imm',
+		format: 'rt, rs, imm',
+		description: 'Adds imm to rs and stores the result in rt. Stops on overflow.',
+		operation: 'R[rt] ← R[rs] + imm',
 		example: '$1, $2, 10  # $1 = $2 + 10'
 	}),
-	calculate('I', 'Adds rs1 and imm', {
+	calculate('I', 'Adds rs and imm', {
 		name: 'ADDIU',
-		format: 'rd, rs1, imm',
+		format: 'rt, rs, imm',
 		description: 'Like ADDI, but ignores overflow.',
-		operation: 'R[rd] ← R[rs1] + imm',
+		operation: 'R[rt] ← R[rs] + imm',
 		example: '$1, $2, 10  # $1 = $2 + 10'
 	}),
-	calculate('R', 'Subtracts rs2 from rs1', {
+	calculate('R', 'Subtracts rt from rs', {
 		name: 'SUB',
-		format: 'rd, rs1, rs2',
-		description: 'Subtracts rs2 from rs1 and stores the result in rd. Stops on overflow.',
-		operation: 'R[rd] ← R[rs1] - R[rs2]',
+		format: 'rd, rs, rt',
+		description: 'Subtracts rt from rs and stores the result in rd. Stops on overflow.',
+		operation: 'R[rd] ← R[rs] - R[rt]',
 		example: '$1, $2, $3  # $1 = $2 - $3'
 	}),
-	calculate('R', 'Subtracts rs2 from rs1', {
+	calculate('R', 'Subtracts rt from rs', {
 		name: 'SUBU',
-		format: 'rd, rs1, rs2',
+		format: 'rd, rs, rt',
 		description: 'Like SUB, but ignores overflow.',
-		operation: 'R[rd] ← R[rs1] - R[rs2]',
+		operation: 'R[rd] ← R[rs] - R[rt]',
 		example: '$1, $2, $3  # $1 = $2 - $3'
 	}),
-	calculate('R', 'Multiplies rs1 by rs2', {
+	calculate('R', 'Multiplies rs by rt', {
 		name: 'MUL',
-		format: 'rd, rs1, rs2',
-		description: 'Multiplies rs1 by rs2 and stores the low 32 bits of the result in rd.',
-		operation: 'R[rd] ← R[rs1] × R[rs2]',
+		format: 'rd, rs, rt',
+		description: 'Multiplies rs by rt and stores the low 32 bits of the result in rd.',
+		operation: 'R[rd] ← R[rs] × R[rt]',
 		example: '$1, $2, $3  # $1 = $2 * $3'
 	}),
 	calculate(
 		'R',
-		'Multiplies rs1 by rs2',
+		'Multiplies rs by rt',
 		{
 			name: 'MULT',
-			format: 'rs1, rs2',
+			format: 'rs, rt',
 			description:
-				'Multiplies rs1 by rs2. The result has 64 bits: the low half goes to LO and the high half to HI.',
-			operation: 'HI:LO ← R[rs1] × R[rs2]',
+				'Multiplies rs by rt. The result has 64 bits: the low half goes to LO and the high half to HI.',
+			operation: 'HI:LO ← R[rs] × R[rt]',
 			example: '$2, $3  # LO = $2 * $3'
 		},
 		{ writes: 'Writes HI and LO' }
 	),
 	calculate(
 		'R',
-		'Multiplies rs1 by rs2',
+		'Multiplies rs by rt',
 		{
 			name: 'MULTU',
-			format: 'rs1, rs2',
+			format: 'rs, rt',
 			description: 'Like MULT, but unsigned.',
-			operation: 'HI:LO ← R[rs1] × R[rs2]',
+			operation: 'HI:LO ← R[rs] × R[rt]',
 			example: '$2, $3  # LO = $2 * $3'
 		},
 		{ writes: 'Writes HI and LO' }
 	),
 	calculate(
 		'R',
-		'Divides rs1 by rs2',
+		'Divides rs by rt',
 		{
 			name: 'DIV',
-			format: 'rs1, rs2',
+			format: 'rs, rt',
 			description:
-				'Divides rs1 by rs2. LO gets the quotient, and HI the remainder. Written with three registers, it also moves the quotient to the first one.',
-			operation: 'LO ← R[rs1] ÷ R[rs2], HI ← remainder',
+				'Divides rs by rt. LO gets the quotient and HI the remainder. DIV rd, rs, rt also copies the quotient to rd.',
+			operation: 'LO ← R[rs] ÷ R[rt], HI ← remainder',
 			example: '$2, $3  # LO = $2 / $3, HI = $2 % $3'
 		},
 		{ writes: 'Writes HI and LO' }
 	),
 	calculate(
 		'R',
-		'Divides rs1 by rs2',
+		'Divides rs by rt',
 		{
 			name: 'DIVU',
-			format: 'rs1, rs2',
+			format: 'rs, rt',
 			description: 'Like DIV, but unsigned.',
-			operation: 'LO ← R[rs1] ÷ R[rs2], HI ← remainder',
+			operation: 'LO ← R[rs] ÷ R[rt], HI ← remainder',
 			example: '$2, $3  # LO = $2 / $3, HI = $2 % $3'
 		},
 		{ writes: 'Writes HI and LO' }
@@ -253,266 +271,271 @@ const all: InstructionDoc[] = [
 	),
 	calculate(
 		'R',
-		'Passes rs1 through',
+		'Passes rs through',
 		{
 			name: 'MTHI',
-			format: 'rs1',
-			description: 'Copies rs1 to HI.',
-			operation: 'HI ← R[rs1]',
+			format: 'rs',
+			description: 'Copies rs to HI.',
+			operation: 'HI ← R[rs]',
 			example: '$1  # HI = $1'
 		},
 		{ writes: 'Writes HI' }
 	),
 	calculate(
 		'R',
-		'Passes rs1 through',
+		'Passes rs through',
 		{
 			name: 'MTLO',
-			format: 'rs1',
-			description: 'Copies rs1 to LO.',
-			operation: 'LO ← R[rs1]',
+			format: 'rs',
+			description: 'Copies rs to LO.',
+			operation: 'LO ← R[rs]',
 			example: '$1  # LO = $1'
 		},
 		{ writes: 'Writes LO' }
 	),
 
 	// Logic and comparisons
-	calculate('R', 'ANDs the bits of rs1 and rs2', {
+	calculate('R', 'ANDs the bits of rs and rt', {
 		name: 'AND',
-		format: 'rd, rs1, rs2',
-		description: 'Bitwise AND of rs1 and rs2. A bit of rd is 1 if it is in both.',
-		operation: 'R[rd] ← R[rs1] & R[rs2]',
+		format: 'rd, rs, rt',
+		description: 'Bitwise AND of rs and rt. A bit of rd is 1 if it is in both.',
+		operation: 'R[rd] ← R[rs] & R[rt]',
 		example: '$1, $2, $3  # $1 = $2 & $3'
 	}),
-	calculate('I', 'ANDs the bits of rs1 and imm', {
+	calculate('I', 'ANDs the bits of rs and imm', {
 		name: 'ANDI',
-		format: 'rd, rs1, imm',
-		description: 'Bitwise AND of rs1 and a number. It is used to keep only some bits.',
-		operation: 'R[rd] ← R[rs1] & imm',
+		format: 'rt, rs, imm',
+		description: 'Bitwise AND of rs and imm. It is used to keep only some bits.',
+		operation: 'R[rt] ← R[rs] & imm',
 		example: '$1, $2, 0xFF  # $1 = $2 & 0xFF'
 	}),
-	calculate('R', 'ORs the bits of rs1 and rs2', {
+	calculate('R', 'ORs the bits of rs and rt', {
 		name: 'OR',
-		format: 'rd, rs1, rs2',
-		description: 'Bitwise OR of rs1 and rs2. A bit of rd is 1 if it is in either of them.',
-		operation: 'R[rd] ← R[rs1] | R[rs2]',
+		format: 'rd, rs, rt',
+		description: 'Bitwise OR of rs and rt. A bit of rd is 1 if it is in either of them.',
+		operation: 'R[rd] ← R[rs] | R[rt]',
 		example: '$1, $2, $3  # $1 = $2 | $3'
 	}),
-	calculate('I', 'ORs the bits of rs1 and imm', {
+	calculate('I', 'ORs the bits of rs and imm', {
 		name: 'ORI',
-		format: 'rd, rs1, imm',
-		description: 'Bitwise OR of rs1 and a number.',
-		operation: 'R[rd] ← R[rs1] | imm',
+		format: 'rt, rs, imm',
+		description: 'Bitwise OR of rs and imm.',
+		operation: 'R[rt] ← R[rs] | imm',
 		example: '$1, $2, 15  # $1 = $2 | 15'
 	}),
-	calculate('R', 'XORs the bits of rs1 and rs2', {
+	calculate('R', 'XORs the bits of rs and rt', {
 		name: 'XOR',
-		format: 'rd, rs1, rs2',
-		description: 'Bitwise XOR of rs1 and rs2. A bit of rd is 1 if it is in only one of them.',
-		operation: 'R[rd] ← R[rs1] ^ R[rs2]',
+		format: 'rd, rs, rt',
+		description: 'Bitwise XOR of rs and rt. A bit of rd is 1 if it is in only one of them.',
+		operation: 'R[rd] ← R[rs] ^ R[rt]',
 		example: '$1, $2, $3  # $1 = $2 ^ $3'
 	}),
-	calculate('I', 'XORs the bits of rs1 and imm', {
+	calculate('I', 'XORs the bits of rs and imm', {
 		name: 'XORI',
-		format: 'rd, rs1, imm',
-		description: 'Bitwise XOR of rs1 and a number. It is used to flip some bits.',
-		operation: 'R[rd] ← R[rs1] ^ imm',
+		format: 'rt, rs, imm',
+		description: 'Bitwise XOR of rs and imm. It is used to flip some bits.',
+		operation: 'R[rt] ← R[rs] ^ imm',
 		example: '$1, $2, 1  # $1 = $2 ^ 1'
 	}),
-	calculate('R', 'NORs the bits of rs1 and rs2', {
+	calculate('R', 'NORs the bits of rs and rt', {
 		name: 'NOR',
-		format: 'rd, rs1, rs2',
-		description: 'Bitwise NOR of rs1 and rs2. A bit of rd is 1 if it is in neither of them.',
-		operation: 'R[rd] ← ~(R[rs1] | R[rs2])',
+		format: 'rd, rs, rt',
+		description: 'Bitwise NOR of rs and rt. A bit of rd is 1 if it is in neither of them.',
+		operation: 'R[rd] ← ~(R[rs] | R[rt])',
 		example: '$1, $2, $3  # $1 = ~($2 | $3)'
 	}),
-	calculate('R', 'Compares rs1 with rs2', {
+	calculate('R', 'Compares rs with rt', {
 		name: 'SLT',
-		format: 'rd, rs1, rs2',
-		description: 'Set on Less Than. Sets rd to 1 if rs1 < rs2, otherwise 0.',
-		operation: 'R[rd] ← (R[rs1] < R[rs2]) ? 1 : 0',
+		format: 'rd, rs, rt',
+		description: 'Set on Less Than. Sets rd to 1 if rs < rt, otherwise 0.',
+		operation: 'R[rd] ← (R[rs] < R[rt]) ? 1 : 0',
 		example: '$1, $2, $3  # if $2 < $3 then $1 = 1 else $1 = 0'
 	}),
-	calculate('I', 'Compares rs1 with imm', {
+	calculate('I', 'Compares rs with imm', {
 		name: 'SLTI',
-		format: 'rd, rs1, imm',
-		description: 'Set on Less Than Immediate. Sets rd to 1 if rs1 < imm, otherwise 0.',
-		operation: 'R[rd] ← (R[rs1] < imm) ? 1 : 0',
+		format: 'rt, rs, imm',
+		description: 'Set on Less Than Immediate. Sets rt to 1 if rs < imm, otherwise 0.',
+		operation: 'R[rt] ← (R[rs] < imm) ? 1 : 0',
 		example: '$1, $2, 10  # if $2 < 10 then $1 = 1 else $1 = 0'
 	}),
-	calculate('R', 'Compares rs1 with rs2', {
+	calculate('R', 'Compares rs with rt', {
 		name: 'SLTU',
-		format: 'rd, rs1, rs2',
+		format: 'rd, rs, rt',
 		description: 'Like SLT, but unsigned.',
-		operation: 'R[rd] ← (R[rs1] < R[rs2]) ? 1 : 0',
+		operation: 'R[rd] ← (R[rs] < R[rt]) ? 1 : 0',
 		example: '$1, $2, $3  # if $2 < $3 then $1 = 1 else $1 = 0'
 	}),
-	calculate('I', 'Compares rs1 with imm', {
+	calculate('I', 'Compares rs with imm', {
 		name: 'SLTIU',
-		format: 'rd, rs1, imm',
+		format: 'rt, rs, imm',
 		description: 'Like SLTI, but unsigned.',
-		operation: 'R[rd] ← (R[rs1] < imm) ? 1 : 0',
+		operation: 'R[rt] ← (R[rs] < imm) ? 1 : 0',
 		example: '$1, $2, 10  # if $2 < 10 then $1 = 1 else $1 = 0'
 	}),
 
 	// Shifts
-	calculate('R', 'Shifts rs1 left', {
+	calculate('R', 'Shifts rt left', {
 		name: 'SLL',
-		format: 'rd, rs1, bits',
+		operands: { rt: 'Register with the value' },
+		format: 'rd, rt, shamt',
 		description:
-			'Shift Left Logical. Moves the bits of rs1 to the left, which multiplies by 2 for each one.',
-		operation: 'R[rd] ← R[rs1] << bits',
+			'Shift Left Logical. Shifts rt left by shamt bits, which multiplies it by 2^shamt.',
+		operation: 'R[rd] ← R[rt] << shamt',
 		example: '$1, $2, 2  # $1 = $2 * 4'
 	}),
-	calculate('R', 'Shifts rs1 right', {
+	calculate('R', 'Shifts rt right', {
 		name: 'SRL',
-		format: 'rd, rs1, bits',
+		operands: { rt: 'Register with the value' },
+		format: 'rd, rt, shamt',
 		description:
-			'Shift Right Logical. Moves the bits of rs1 to the right and fills the space with zeros.',
-		operation: 'R[rd] ← R[rs1] >>> bits',
+			'Shift Right Logical. Shifts rt right by shamt bits and fills the space with zeros.',
+		operation: 'R[rd] ← R[rt] >>> shamt',
 		example: '$1, $2, 4  # $1 = $2 >>> 4'
 	}),
-	calculate('R', 'Shifts rs1 right', {
+	calculate('R', 'Shifts rt right', {
 		name: 'SRA',
-		format: 'rd, rs1, bits',
+		operands: { rt: 'Register with the value' },
+		format: 'rd, rt, shamt',
 		description:
-			'Shift Right Arithmetic. Moves the bits of rs1 to the right and keeps its sign, which divides by 2 for each one.',
-		operation: 'R[rd] ← R[rs1] >> bits',
+			'Shift Right Arithmetic. Shifts rt right by shamt bits and keeps its sign, which divides it by 2^shamt.',
+		operation: 'R[rd] ← R[rt] >> shamt',
 		example: '$1, $2, 2  # $1 = $2 / 4'
 	}),
-	calculate('R', 'Shifts rs1 left', {
+	calculate('R', 'Shifts rt left', {
 		name: 'SLLV',
-		format: 'rd, rs1, rs2',
-		description: 'Like SLL, but the shift amount is in rs2.',
-		operation: 'R[rd] ← R[rs1] << R[rs2]',
+		operands: { rt: 'Register with the value', rs: 'Register with the shift amount' },
+		format: 'rd, rt, rs',
+		description: 'Like SLL, but the shift amount is in rs.',
+		operation: 'R[rd] ← R[rt] << R[rs]',
 		example: '$1, $2, $3  # $1 = $2 << $3'
 	}),
-	calculate('R', 'Shifts rs1 right', {
+	calculate('R', 'Shifts rt right', {
 		name: 'SRLV',
-		format: 'rd, rs1, rs2',
-		description: 'Like SRL, but the shift amount is in rs2.',
-		operation: 'R[rd] ← R[rs1] >>> R[rs2]',
+		operands: { rt: 'Register with the value', rs: 'Register with the shift amount' },
+		format: 'rd, rt, rs',
+		description: 'Like SRL, but the shift amount is in rs.',
+		operation: 'R[rd] ← R[rt] >>> R[rs]',
 		example: '$1, $2, $3  # $1 = $2 >>> $3'
 	}),
-	calculate('R', 'Shifts rs1 right', {
+	calculate('R', 'Shifts rt right', {
 		name: 'SRAV',
-		format: 'rd, rs1, rs2',
-		description: 'Like SRA, but the shift amount is in rs2.',
-		operation: 'R[rd] ← R[rs1] >> R[rs2]',
+		operands: { rt: 'Register with the value', rs: 'Register with the shift amount' },
+		format: 'rd, rt, rs',
+		description: 'Like SRA, but the shift amount is in rs.',
+		operation: 'R[rd] ← R[rt] >> R[rs]',
 		example: '$1, $2, $3  # $1 = $2 >> $3'
 	}),
 	calculate('I', 'Shifts imm left by 16', {
 		name: 'LUI',
-		format: 'rd, imm',
+		format: 'rt, imm',
 		description:
-			'Load Upper Immediate. Puts imm in the upper 16 bits of rd and zeros in the rest. Follow it with ORI to load any 32-bit value.',
-		operation: 'R[rd] ← imm << 16',
+			'Load Upper Immediate. Puts imm in the upper 16 bits of rt and zeros in the rest. Follow it with ORI to load any 32-bit value.',
+		operation: 'R[rt] ← imm << 16',
 		example: '$1, 0x1001  # $1 = 0x10010000'
 	}),
 
 	// Memory
 	load('a word', {
 		name: 'LW',
-		description: 'Loads a word (4 bytes) from memory at address rs1 + offset into rd.',
-		operation: 'R[rd] ← Mem[R[rs1] + offset]',
+		description: 'Loads a word (4 bytes) from memory at address rs + offset into rt.',
+		operation: 'R[rt] ← Mem[R[rs] + offset]',
 		example: '$1, 4($2)  # $1 = Memory[$2 + 4]'
 	}),
 	load('a half-word', {
 		name: 'LH',
 		description:
-			'Loads a half-word (2 bytes) from memory at address rs1 + offset into rd, keeping its sign.',
-		operation: 'R[rd] ← Mem[R[rs1] + offset]',
+			'Loads a half-word (2 bytes) from memory at address rs + offset into rt, keeping its sign.',
+		operation: 'R[rt] ← Mem[R[rs] + offset]',
 		example: '$1, 2($2)  # $1 = Memory[$2 + 2]'
 	}),
 	load('a half-word', {
 		name: 'LHU',
 		description: 'Like LH, but unsigned.',
-		operation: 'R[rd] ← Mem[R[rs1] + offset]',
+		operation: 'R[rt] ← Mem[R[rs] + offset]',
 		example: '$1, 2($2)  # $1 = Memory[$2 + 2]'
 	}),
 	load('a byte', {
 		name: 'LB',
-		description: 'Loads a byte from memory at address rs1 + offset into rd, keeping its sign.',
-		operation: 'R[rd] ← Mem[R[rs1] + offset]',
+		description: 'Loads a byte from memory at address rs + offset into rt, keeping its sign.',
+		operation: 'R[rt] ← Mem[R[rs] + offset]',
 		example: '$1, 0($2)  # $1 = Memory[$2 + 0]'
 	}),
 	load('a byte', {
 		name: 'LBU',
 		description: 'Like LB, but unsigned. The usual way to read text.',
-		operation: 'R[rd] ← Mem[R[rs1] + offset]',
+		operation: 'R[rt] ← Mem[R[rs] + offset]',
 		example: '$1, 0($2)  # $1 = Memory[$2 + 0]'
 	}),
-	store('rs2', {
+	store('rt', {
 		name: 'SW',
-		description: 'Stores rs2, a word (4 bytes), into memory at address rs1 + offset.',
-		operation: 'Mem[R[rs1] + offset] ← R[rs2]',
+		description: 'Stores rt, a word (4 bytes), into memory at address rs + offset.',
+		operation: 'Mem[R[rs] + offset] ← R[rt]',
 		example: '$1, 8($2)  # Memory[$2 + 8] = $1'
 	}),
-	store('half of rs2', {
+	store('half of rt', {
 		name: 'SH',
-		description:
-			'Stores the low half-word (2 bytes) of rs2 into memory at address rs1 + offset.',
-		operation: 'Mem[R[rs1] + offset] ← R[rs2]',
+		description: 'Stores the low half-word (2 bytes) of rt into memory at address rs + offset.',
+		operation: 'Mem[R[rs] + offset] ← R[rt]',
 		example: '$1, 2($2)  # Memory[$2 + 2] = $1'
 	}),
-	store('a byte of rs2', {
+	store('a byte of rt', {
 		name: 'SB',
-		description: 'Stores the low byte of rs2 into memory at address rs1 + offset.',
-		operation: 'Mem[R[rs1] + offset] ← R[rs2]',
+		description: 'Stores the low byte of rt into memory at address rs + offset.',
+		operation: 'Mem[R[rs] + offset] ← R[rt]',
 		example: '$1, 0($2)  # Memory[$2 + 0] = $1'
 	}),
 
 	// Branches
 	branch(COMPARE, {
 		name: 'BEQ',
-		format: 'rs1, rs2, label',
-		description: 'Branch if Equal. Jumps to label if rs1 == rs2.',
-		operation: 'if (R[rs1] == R[rs2]) PC ← label',
+		format: 'rs, rt, label',
+		description: 'Branch if Equal. Jumps to label if rs == rt.',
+		operation: 'if (R[rs] == R[rt]) PC ← label',
 		example: '$1, $2, loop'
 	}),
 	branch(COMPARE, {
 		name: 'BNE',
-		format: 'rs1, rs2, label',
-		description: 'Branch if Not Equal. Jumps to label if rs1 != rs2.',
-		operation: 'if (R[rs1] != R[rs2]) PC ← label',
+		format: 'rs, rt, label',
+		description: 'Branch if Not Equal. Jumps to label if rs != rt.',
+		operation: 'if (R[rs] != R[rt]) PC ← label',
 		example: '$1, $2, exit'
 	}),
 	branch(COMPARE_ZERO, {
 		name: 'BLEZ',
-		format: 'rs1, label',
-		description: 'Branch if Less than or Equal to Zero. Jumps to label if rs1 <= 0.',
-		operation: 'if (R[rs1] <= 0) PC ← label',
+		format: 'rs, label',
+		description: 'Branch if Less than or Equal to Zero. Jumps to label if rs <= 0.',
+		operation: 'if (R[rs] <= 0) PC ← label',
 		example: '$1, exit'
 	}),
 	branch(COMPARE_ZERO, {
 		name: 'BGTZ',
-		format: 'rs1, label',
-		description: 'Branch if Greater Than Zero. Jumps to label if rs1 > 0.',
-		operation: 'if (R[rs1] > 0) PC ← label',
+		format: 'rs, label',
+		description: 'Branch if Greater Than Zero. Jumps to label if rs > 0.',
+		operation: 'if (R[rs] > 0) PC ← label',
 		example: '$1, loop'
 	}),
 	branch(COMPARE_ZERO, {
 		name: 'BLTZ',
-		format: 'rs1, label',
-		description: 'Branch if Less Than Zero. Jumps to label if rs1 < 0.',
-		operation: 'if (R[rs1] < 0) PC ← label',
+		format: 'rs, label',
+		description: 'Branch if Less Than Zero. Jumps to label if rs < 0.',
+		operation: 'if (R[rs] < 0) PC ← label',
 		example: '$1, negative'
 	}),
 	branch(COMPARE_ZERO, {
 		name: 'BGEZ',
-		format: 'rs1, label',
-		description: 'Branch if Greater than or Equal to Zero. Jumps to label if rs1 >= 0.',
-		operation: 'if (R[rs1] >= 0) PC ← label',
+		format: 'rs, label',
+		description: 'Branch if Greater than or Equal to Zero. Jumps to label if rs >= 0.',
+		operation: 'if (R[rs] >= 0) PC ← label',
 		example: '$1, positive'
 	}),
 	branch(
 		COMPARE_ZERO,
 		{
 			name: 'BLTZAL',
-			format: 'rs1, label',
+			format: 'rs, label',
 			description:
 				'Branch if Less Than Zero, And Link. Like BLTZ, and saves the return address in $ra.',
-			operation: 'R[$ra] ← next, if (R[rs1] < 0) PC ← label',
+			operation: 'R[$ra] ← next, if (R[rs] < 0) PC ← label',
 			example: '$1, function'
 		},
 		'Writes $ra'
@@ -521,10 +544,10 @@ const all: InstructionDoc[] = [
 		COMPARE_ZERO,
 		{
 			name: 'BGEZAL',
-			format: 'rs1, label',
+			format: 'rs, label',
 			description:
 				'Branch if Greater than or Equal to Zero, And Link. Like BGEZ, and saves the return address in $ra.',
-			operation: 'R[$ra] ← next, if (R[rs1] >= 0) PC ← label',
+			operation: 'R[$ra] ← next, if (R[rs] >= 0) PC ← label',
 			example: '$1, function'
 		},
 		'Writes $ra'
@@ -556,31 +579,31 @@ const all: InstructionDoc[] = [
 	describe(
 		{
 			name: 'JR',
-			format: 'rs1',
+			format: 'rs',
 			description:
-				'Jumps to the address in rs1. JR $ra returns from a function, or ends the main program.',
-			operation: 'PC ← R[rs1]',
+				'Jumps to the address in rs. JR $ra returns from a function, or ends the main program.',
+			operation: 'PC ← R[rs]',
 			example: '$ra  # return'
 		},
 		{
 			type: 'R',
-			stages: { F: FETCH, D: 'Reads rs1', E: 'Jumps to that address', M: null, W: null }
+			stages: { F: FETCH, D: 'Reads rs', E: 'Jumps to that address', M: null, W: null }
 		}
 	),
 	describe(
 		{
 			name: 'JALR',
-			format: 'rs1',
+			format: 'rs',
 			description:
-				'Calls the function whose address is in rs1 and saves the return address in $ra.',
-			operation: 'R[$ra] ← next, PC ← R[rs1]',
+				'Calls the function whose address is in rs and saves the return address in $ra.',
+			operation: 'R[$ra] ← next, PC ← R[rs]',
 			example: '$2'
 		},
 		{
 			type: 'R',
 			stages: {
 				F: FETCH,
-				D: 'Reads rs1',
+				D: 'Reads rs',
 				E: 'Jumps to that address',
 				M: null,
 				W: 'Writes $ra'
@@ -634,86 +657,86 @@ const all: InstructionDoc[] = [
 		example: '$4, message',
 		operands: { label: 'Label of the data' }
 	}),
-	pseudo(['ADDU rd, rs1, $0'], {
+	pseudo(['ADDU rd, rs, $0'], {
 		name: 'MOVE',
-		format: 'rd, rs1',
-		description: 'Copies rs1 to rd.',
-		operation: 'R[rd] ← R[rs1]',
+		format: 'rd, rs',
+		description: 'Copies rs to rd.',
+		operation: 'R[rd] ← R[rs]',
 		example: '$2, $3  # $2 = $3'
 	}),
-	pseudo(['SUB rd, $0, rs1'], {
+	pseudo(['SUB rd, $0, rs'], {
 		name: 'NEG',
-		format: 'rd, rs1',
-		description: 'Changes the sign of rs1. Stops on overflow.',
-		operation: 'R[rd] ← -R[rs1]',
+		format: 'rd, rs',
+		description: 'Changes the sign of rs. Stops on overflow.',
+		operation: 'R[rd] ← -R[rs]',
 		example: '$2, $3  # $2 = -$3'
 	}),
-	pseudo(['SUBU rd, $0, rs1'], {
+	pseudo(['SUBU rd, $0, rs'], {
 		name: 'NEGU',
-		format: 'rd, rs1',
+		format: 'rd, rs',
 		description: 'Like NEG, but ignores overflow.',
-		operation: 'R[rd] ← -R[rs1]',
+		operation: 'R[rd] ← -R[rs]',
 		example: '$2, $3  # $2 = -$3'
 	}),
-	pseudo(['NOR rd, rs1, $0'], {
+	pseudo(['NOR rd, rs, $0'], {
 		name: 'NOT',
-		format: 'rd, rs1',
-		description: 'Flips all the bits of rs1.',
-		operation: 'R[rd] ← ~R[rs1]',
+		format: 'rd, rs',
+		description: 'Flips all the bits of rs.',
+		operation: 'R[rd] ← ~R[rs]',
 		example: '$2, $3  # $2 = ~$3'
 	}),
-	pseudo(['SRA $at, rs1, 31', 'XOR rd, rs1, $at', 'SUBU rd, rd, $at'], {
+	pseudo(['SRA $at, rs, 31', 'XOR rd, rs, $at', 'SUBU rd, rd, $at'], {
 		name: 'ABS',
-		format: 'rd, rs1',
-		description: 'Absolute value: rs1 without its sign.',
-		operation: 'R[rd] ← |R[rs1]|',
+		format: 'rd, rs',
+		description: 'Absolute value: rs without its sign.',
+		operation: 'R[rd] ← |R[rs]|',
 		example: '$2, $3  # $2 = |$3|'
 	}),
-	pseudo(['DIV rs1, rs2', 'MFHI rd'], {
+	pseudo(['DIV rs, rt', 'MFHI rd'], {
 		name: 'REM',
-		format: 'rd, rs1, rs2',
-		description: 'Remainder of dividing rs1 by rs2.',
-		operation: 'R[rd] ← R[rs1] % R[rs2]',
+		format: 'rd, rs, rt',
+		description: 'Remainder of dividing rs by rt.',
+		operation: 'R[rd] ← R[rs] % R[rt]',
 		example: '$2, $3, $4  # $2 = $3 % $4'
 	}),
-	pseudo(['DIVU rs1, rs2', 'MFHI rd'], {
+	pseudo(['DIVU rs, rt', 'MFHI rd'], {
 		name: 'REMU',
-		format: 'rd, rs1, rs2',
+		format: 'rd, rs, rt',
 		description: 'Like REM, but unsigned.',
-		operation: 'R[rd] ← R[rs1] % R[rs2]',
+		operation: 'R[rd] ← R[rs] % R[rt]',
 		example: '$2, $3, $4  # $2 = $3 % $4'
 	}),
-	pseudo(['ADDI rd, rs1, -imm'], {
+	pseudo(['ADDI rd, rs, -imm'], {
 		name: 'SUBI',
-		format: 'rd, rs1, imm',
-		description: 'Subtracts imm from rs1 and stores the result in rd. Stops on overflow.',
-		operation: 'R[rd] ← R[rs1] - imm',
+		format: 'rd, rs, imm',
+		description: 'Subtracts imm from rs and stores the result in rd. Stops on overflow.',
+		operation: 'R[rd] ← R[rs] - imm',
 		example: '$2, $3, 1  # $2 = $3 - 1'
 	}),
-	pseudo(['ADDIU rd, rs1, -imm'], {
+	pseudo(['ADDIU rd, rs, -imm'], {
 		name: 'SUBIU',
-		format: 'rd, rs1, imm',
+		format: 'rd, rs, imm',
 		description: 'Like SUBI, but ignores overflow.',
-		operation: 'R[rd] ← R[rs1] - imm',
+		operation: 'R[rd] ← R[rs] - imm',
 		example: '$2, $3, 1  # $2 = $3 - 1'
 	}),
 	...(
 		[
-			['SEQ', '==', 'equal to', ['SUBU rd, rs1, rs2', 'SLTIU rd, rd, 1']],
-			['SNE', '!=', 'different from', ['SUBU rd, rs1, rs2', 'SLTU rd, $0, rd']],
-			['SGT', '>', 'greater than', ['SLT rd, rs2, rs1']],
-			['SGE', '>=', 'greater than or equal to', ['SLT rd, rs1, rs2', 'XORI rd, rd, 1']],
-			['SLE', '<=', 'less than or equal to', ['SLT rd, rs2, rs1', 'XORI rd, rd, 1']]
+			['SEQ', '==', 'equal to', ['SUBU rd, rs, rt', 'SLTIU rd, rd, 1']],
+			['SNE', '!=', 'different from', ['SUBU rd, rs, rt', 'SLTU rd, $0, rd']],
+			['SGT', '>', 'greater than', ['SLT rd, rt, rs']],
+			['SGE', '>=', 'greater than or equal to', ['SLT rd, rs, rt', 'XORI rd, rd, 1']],
+			['SLE', '<=', 'less than or equal to', ['SLT rd, rt, rs', 'XORI rd, rd, 1']]
 		] as [string, string, string, string[]][]
 	).flatMap(([name, symbol, words, becomes]) => {
 		const make = (isUnsigned: boolean) =>
 			pseudo(isUnsigned ? becomes.map((text) => text.replace('SLT ', 'SLTU ')) : becomes, {
 				name: isUnsigned ? `${name}U` : name,
-				format: 'rd, rs1, rs2',
+				format: 'rd, rs, rt',
 				description: isUnsigned
 					? `Like ${name}, but unsigned.`
-					: `Sets rd to 1 if rs1 is ${words} rs2, otherwise 0.`,
-				operation: `R[rd] ← (R[rs1] ${symbol} R[rs2]) ? 1 : 0`,
+					: `Sets rd to 1 if rs is ${words} rt, otherwise 0.`,
+				operation: `R[rd] ← (R[rs] ${symbol} R[rt]) ? 1 : 0`,
 				example: `$2, $3, $4  # if $3 ${symbol} $4 then $2 = 1 else $2 = 0`
 			});
 		// being equal has nothing to do with the sign
@@ -727,26 +750,26 @@ const all: InstructionDoc[] = [
 		operation: 'PC ← label',
 		example: 'loop'
 	}),
-	pseudo(['BEQ rs1, $0, label'], {
+	pseudo(['BEQ rs, $0, label'], {
 		name: 'BEQZ',
-		format: 'rs1, label',
-		description: 'Branch if Equal to Zero. Jumps to label if rs1 == 0.',
-		operation: 'if (R[rs1] == 0) PC ← label',
+		format: 'rs, label',
+		description: 'Branch if Equal to Zero. Jumps to label if rs == 0.',
+		operation: 'if (R[rs] == 0) PC ← label',
 		example: '$2, exit'
 	}),
-	pseudo(['BNE rs1, $0, label'], {
+	pseudo(['BNE rs, $0, label'], {
 		name: 'BNEZ',
-		format: 'rs1, label',
-		description: 'Branch if Not Equal to Zero. Jumps to label if rs1 != 0.',
-		operation: 'if (R[rs1] != 0) PC ← label',
+		format: 'rs, label',
+		description: 'Branch if Not Equal to Zero. Jumps to label if rs != 0.',
+		operation: 'if (R[rs] != 0) PC ← label',
 		example: '$2, loop'
 	}),
 	...(
 		[
-			['BLT', '<', 'Less Than', 'SLT $at, rs1, rs2', 'BNE'],
-			['BLE', '<=', 'Less than or Equal', 'SLT $at, rs2, rs1', 'BEQ'],
-			['BGT', '>', 'Greater Than', 'SLT $at, rs2, rs1', 'BNE'],
-			['BGE', '>=', 'Greater or Equal', 'SLT $at, rs1, rs2', 'BEQ']
+			['BLT', '<', 'Less Than', 'SLT $at, rs, rt', 'BNE'],
+			['BLE', '<=', 'Less than or Equal', 'SLT $at, rt, rs', 'BEQ'],
+			['BGT', '>', 'Greater Than', 'SLT $at, rt, rs', 'BNE'],
+			['BGE', '>=', 'Greater or Equal', 'SLT $at, rs, rt', 'BEQ']
 		] as const
 	).flatMap(([name, symbol, words, compare, jump]) =>
 		[false, true].map((isUnsigned) =>
@@ -754,11 +777,11 @@ const all: InstructionDoc[] = [
 				[isUnsigned ? compare.replace('SLT', 'SLTU') : compare, `${jump} $at, $0, label`],
 				{
 					name: isUnsigned ? `${name}U` : name,
-					format: 'rs1, rs2, label',
+					format: 'rs, rt, label',
 					description: isUnsigned
 						? `Like ${name}, but unsigned.`
-						: `Branch if ${words}. Jumps to label if rs1 ${symbol} rs2. It overwrites $1, which is also called $at.`,
-					operation: `if (R[rs1] ${symbol} R[rs2]) PC ← label`,
+						: `Branch if ${words}. Jumps to label if rs ${symbol} rt. It overwrites $1, which is also called $at.`,
+					operation: `if (R[rs] ${symbol} R[rt]) PC ← label`,
 					example: '$3, $4, loop'
 				}
 			)

@@ -36,9 +36,9 @@
 
 	const written = $derived(instr ? splitLine(app.code.split('\n')[instr.line - 1] ?? '') : null);
 
-	/** The operation with the registers and numbers of one instruction in place of rd, rs1... */
+	/** The operation with the registers and numbers of one instruction in place of rd, rs... */
 	function fillIn(operation: string, { operands }: SourceLine): string {
-		// 4($2) has two operands, and so has offset(rs1)
+		// 4($2) has two operands, and so has offset(rs)
 		const split = (tokens: { text: string }[]) =>
 			tokens.flatMap(({ text }) => text.split(/[()]/).filter((part) => part !== ''));
 		const names = split(splitLine(doc.format).operands);
@@ -54,7 +54,7 @@
 	}
 
 	/** Splits a text so that operand names can be set apart. */
-	const words = (text: string) => text.split(/\b(rd|rs1|rs2|imm|bits|offset|label)\b/);
+	const words = (text: string) => text.split(/\b(rd|rs|rt|imm|shamt|offset|label)\b/);
 
 	$effect(() => {
 		void op;

@@ -11,14 +11,14 @@ function example(name: string) {
 	const { format } = instructionDocs[name];
 	const values: Record<string, string> = {
 		rd: '$8',
-		rs1: '$9',
-		rs2: '$10',
+		rs: '$9',
+		rt: '$10',
 		imm: '4',
-		bits: '4',
+		shamt: '4',
 		offset: '4',
 		label: 'here'
 	};
-	const text = format.replace(/\b(rd|rs1|rs2|imm|bits|offset|label)\b/g, (word) => values[word]);
+	const text = format.replace(/\b(rd|rs|rt|imm|shamt|offset|label)\b/g, (word) => values[word]);
 	return `LI $9, 0x10010000\nLI $10, 3\nLI $2, 1\n${text}\nNOP\nhere: NOP\n.data\n.word 7, 300`;
 }
 
@@ -40,6 +40,38 @@ describe('Instruction docs', () => {
 			expect(doc.stages === null).toBe(doc.becomes !== undefined);
 			for (const { desc } of doc.operands) expect(desc).toBeTruthy();
 		}
+	});
+
+	it('use the names of the MIPS manual', () => {
+		const formats = 'ADD ADDI SLL SLLV LUI LW SW BEQ BLEZ MULT MFHI JR'
+			.split(' ')
+			.map((name) => instructionDocs[name].format);
+		expect(formats).toEqual([
+			'ADD rd, rs, rt',
+			'ADDI rt, rs, imm',
+			'SLL rd, rt, shamt',
+			'SLLV rd, rt, rs',
+			'LUI rt, imm',
+			'LW rt, offset(rs)',
+			'SW rt, offset(rs)',
+			'BEQ rs, rt, label',
+			'BLEZ rs, label',
+			'MULT rs, rt',
+			'MFHI rd',
+			'JR rs'
+		]);
+	});
+
+	it('name the registers that each stage uses', () => {
+		const stages = (name: string) => [
+			instructionDocs[name].stages?.D,
+			instructionDocs[name].stages?.W
+		];
+		expect(stages('ADD')).toEqual(['Reads rs and rt', 'Writes rd']);
+		expect(stages('ADDI')).toEqual(['Reads rs', 'Writes rt']);
+		expect(stages('SLL')).toEqual(['Reads rt', 'Writes rd']);
+		expect(stages('LUI')).toEqual([null, 'Writes rt']);
+		expect(stages('MULT')).toEqual(['Reads rs and rt', 'Writes HI and LO']);
 	});
 
 	it('have an explanation in every cell', () => {
