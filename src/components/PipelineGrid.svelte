@@ -316,6 +316,8 @@
 			)
 		)
 			return;
+		// An open menu has the keyboard, wherever the focus is: Escape closes it
+		if (document.querySelector(':popover-open')) return;
 		if (!grid) return;
 		switch (event.key) {
 			case 'ArrowRight':
