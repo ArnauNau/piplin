@@ -2,12 +2,15 @@
 	import { getAppState } from '$lib/stores.svelte';
 	import { EXAMPLES } from '$lib/examples';
 	import { commentStart } from '$lib/source';
+	import ConfigBar from './ConfigBar.svelte';
 	import Popover from './controls/Popover.svelte';
 
 	let {
+		showsSettings,
 		onShare,
 		onHelp
 	}: {
+		showsSettings: boolean;
 		onShare: () => Promise<boolean>; // whether the link could be copied
 		onHelp: () => void;
 	} = $props();
@@ -75,6 +78,8 @@
 		{/snippet}
 	</Popover>
 
+	{#if showsSettings}<ConfigBar />{/if}
+
 	<div class="right">
 		<button onclick={share} aria-live="polite">{shareText}</button>
 		<button onclick={onHelp}>Help</button>
@@ -85,7 +90,8 @@
 	header {
 		display: flex;
 		flex-shrink: 0;
-		gap: 0.5rem;
+		flex-wrap: wrap;
+		gap: 0.4375rem 0.5rem;
 		align-items: center;
 		padding: 0.4375rem 0.75rem;
 		border-bottom: 1px solid var(--border-color);
@@ -95,7 +101,7 @@
 		display: flex;
 		gap: 0.5rem;
 		align-items: center;
-		margin-right: 0.75rem;
+		margin-right: 0.5rem;
 		font-size: 0.9375rem;
 		font-weight: 600;
 	}
@@ -108,7 +114,7 @@
 
 	.right button {
 		height: 1.625rem;
-		padding: 0 0.625rem;
+		padding: 0 0.5rem;
 		font-size: 0.75rem;
 		color: var(--text-primary);
 		white-space: nowrap;

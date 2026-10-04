@@ -11,7 +11,6 @@
 	import type { PageProps } from './$types';
 	import TopBar from '../components/TopBar.svelte';
 	import InstructionEditor from '../components/InstructionEditor.svelte';
-	import ConfigBar from '../components/ConfigBar.svelte';
 	import ConfigSummary from '../components/ConfigSummary.svelte';
 	import Results from '../components/Results.svelte';
 	import PipelineGrid from '../components/PipelineGrid.svelte';
@@ -109,7 +108,7 @@
 </svelte:head>
 
 <div class="app">
-	<TopBar onShare={share} onHelp={() => help.open()} />
+	<TopBar showsSettings={!phone.current} onShare={share} onHelp={() => help.open()} />
 
 	{#if app.sharedNotice}
 		<div class="notice" role="status">
@@ -141,8 +140,6 @@
 			<div class="pipeline">
 				{#if phone.current}
 					<ConfigSummary />
-				{:else}
-					<ConfigBar />
 				{/if}
 				<Results />
 				<PipelineGrid bind:this={grid} />

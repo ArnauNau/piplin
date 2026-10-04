@@ -35,7 +35,6 @@
 
 <div class="config" role="group" aria-label="Settings">
 	<div class="group">
-		<h2>Cycles</h2>
 		{#each latencies as { key, label, tip } (key)}
 			<span class="item" data-tip={tip}>
 				<span aria-hidden="true">{label}</span>
@@ -172,20 +171,40 @@
 </div>
 
 <style>
+	/* On the same row as the rest of the top bar if there is room, and below it if there isn't */
 	.config {
 		display: flex;
+		flex: 1;
 		flex-wrap: wrap;
-		gap: 0.5rem 1.5rem;
+		gap: 0.4375rem 1rem;
 		align-items: center;
-		padding: 0.5rem 0.75rem;
-		border-bottom: 1px solid var(--border-color);
+		justify-content: center;
+	}
+
+	@media (max-width: 1439px) {
+		.config {
+			flex-basis: 100%;
+			order: 1;
+			justify-content: flex-start;
+		}
 	}
 
 	.group {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.375rem 0.75rem;
+		gap: 0.375rem 0.5rem;
 		align-items: center;
+	}
+
+	/* These groups can end at the edge of the window, so their tips start where the group does */
+	@media (max-width: 1439px) {
+		.group + .group {
+			position: relative;
+		}
+
+		.group + .group [data-tip] {
+			position: static;
+		}
 	}
 
 	h2 {
@@ -196,7 +215,7 @@
 
 	.item {
 		display: inline-flex;
-		gap: 0.375rem;
+		gap: 0.3125rem;
 		align-items: center;
 		font-size: 0.75rem;
 	}

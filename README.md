@@ -32,7 +32,7 @@ Registers can be written as `$8` or `$t0`.
 
 ## Configuration
 
-The settings are above the grid:
+The settings are in the top bar, and the less used ones under More:
 
 - **Latencies**: cycles for ALU, MUL, DIV and memory.
 - **Forwarding**: EX→EX and MEM→EX, on or off.

@@ -116,7 +116,7 @@
 	}
 
 	button {
-		width: 1.5rem;
+		width: 1.25rem;
 		padding: 0;
 		font-size: 0.875rem;
 		line-height: 1;
@@ -126,7 +126,7 @@
 	}
 
 	button + input {
-		width: 1.75rem;
+		width: 1.5rem;
 		padding: 0;
 		text-align: center;
 	}

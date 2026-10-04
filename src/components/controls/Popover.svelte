@@ -9,17 +9,23 @@
 	let button: HTMLButtonElement;
 	let panel: HTMLDivElement;
 	let open = $state(false);
-	let left = $state(0);
+	let side = $state<'left' | 'right'>('left');
+	let offset = $state(0);
 	let top = $state(0);
 
+	// It lines up with the side of the button that is nearer to the edge of the window, so its
+	// width doesn't matter and it is in its place from the first moment
 	function place() {
 		const at = button.getBoundingClientRect();
-		const width = panel.offsetWidth; // 0 until it opens
-		left = Math.max(MARGIN, Math.min(at.left, window.innerWidth - width - MARGIN));
+		const isOnRight = at.left + at.right > window.innerWidth;
+		const start = isOnRight ? window.innerWidth - at.right : at.left;
+		const most = window.innerWidth - panel.offsetWidth - MARGIN; // offsetWidth is 0 until it opens
+		side = isOnRight ? 'right' : 'left';
+		offset = Math.max(MARGIN, Math.min(start, most));
 		top = at.bottom + 4;
 	}
 
-	// Placed before it shows, and again once its width is known
+	// Placed before it shows, and again once its width is known, in case it didn't fit
 	function onbeforetoggle(event: ToggleEvent) {
 		if (event.newState === 'open') place();
 	}
@@ -44,7 +50,7 @@
 	{id}
 	popover="auto"
 	class="panel"
-	style="left: {left}px; top: {top}px; max-height: calc(100dvh - {top + MARGIN}px)"
+	style="{side}: {offset}px; top: {top}px; max-height: calc(100dvh - {top + MARGIN}px)"
 	{onbeforetoggle}
 	{ontoggle}
 >
@@ -57,7 +63,7 @@
 		gap: 0.375rem;
 		align-items: center;
 		height: 1.625rem;
-		padding: 0 0.625rem;
+		padding: 0 0.5rem;
 		font-size: 0.75rem;
 		color: var(--text-primary);
 		white-space: nowrap;
@@ -77,6 +83,7 @@
 
 	.panel {
 		position: fixed;
+		inset: auto;
 		width: max-content;
 		max-width: calc(100vw - 16px);
 		margin: 0;

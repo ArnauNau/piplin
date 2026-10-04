@@ -77,7 +77,7 @@
 	span > label > span {
 		display: flex;
 		align-items: center;
-		padding: 0 0.5rem;
+		padding: 0 0.4375rem;
 		font-size: 0.75rem;
 		color: var(--text-secondary);
 		white-space: nowrap;
