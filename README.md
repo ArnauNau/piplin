@@ -101,6 +101,12 @@ npm run build
 - Export traces to JSON or CSV
 - Custom pipeline stages
 
+## License
+
+[MIT](LICENSE). You can use this for anything, as long as you keep the copyright notice. It covers the simulator in `src/lib/engine` too.
+
+If you make something with it, a link back to [Arnau Sanz](https://a.rnau.me) is appreciated.
+
 ---
 
 Built by [Arnau Sanz](https://a.rnau.me)
