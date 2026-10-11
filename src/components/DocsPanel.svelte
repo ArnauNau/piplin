@@ -330,7 +330,7 @@
 		overflow-wrap: anywhere;
 		white-space: pre-wrap;
 		background: var(--bg-primary);
-		border-radius: 4px;
+		border-radius: 2px;
 	}
 
 	p + .code {

@@ -129,7 +129,7 @@
 		gap: 0.5rem;
 		padding: 0.0625rem 0.375rem;
 		border: 1px solid var(--border-color);
-		border-radius: 3px;
+		border-radius: 2px;
 	}
 
 	li span {

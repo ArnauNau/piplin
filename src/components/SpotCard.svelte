@@ -151,7 +151,7 @@
 		pointer-events: none; /* never in the way of the cells below it */
 		background: var(--bg-tertiary);
 		border: 1px solid var(--border-strong);
-		border-radius: 6px;
+		border-radius: 2px;
 		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 	}
 
@@ -181,7 +181,6 @@
 		font-weight: 600;
 		color: var(--stage-text);
 		white-space: nowrap;
-		border-radius: 3px;
 	}
 
 	.F {

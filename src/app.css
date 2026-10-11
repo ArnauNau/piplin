@@ -170,7 +170,7 @@ pre {
 	background: var(--border-strong);
 	background-clip: padding-box;
 	border: 2px solid transparent;
-	border-radius: 5px;
+	border-radius: 4px; /* 2px inside its border */
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -211,7 +211,7 @@ pre {
 	pointer-events: none;
 	background: var(--bg-tertiary);
 	border: 1px solid var(--border-strong);
-	border-radius: 4px;
+	border-radius: 2px;
 	animation: tip 0.1s 0.5s both;
 }
 

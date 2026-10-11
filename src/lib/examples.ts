@@ -81,7 +81,7 @@ NOP`
 	{
 		id: 'array-sum',
 		name: 'Sum of an array',
-		about: 'Stores three numbers and adds them up',
+		about: 'Adds up three numbers in memory',
 		code: `# Stores 5, 6 and 7 in memory
 ADDI $t0, $zero, 5
 SW $t0, 0($zero)

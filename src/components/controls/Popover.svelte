@@ -92,7 +92,7 @@
 		color: var(--text-primary);
 		background: var(--bg-tertiary);
 		border: 1px solid var(--border-strong);
-		border-radius: 6px;
+		border-radius: 2px;
 	}
 
 	@media (pointer: coarse) {

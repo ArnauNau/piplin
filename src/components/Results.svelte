@@ -100,7 +100,7 @@
 		color: var(--accent-light);
 		background: none;
 		border: none;
-		border-radius: 4px;
+		border-radius: 2px;
 	}
 
 	button:hover {

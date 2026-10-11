@@ -55,8 +55,8 @@
 								close();
 							}}
 						>
-							<b>Your previous program</b>
-							<span><code>{previousStart}</code></span>
+							<span>Your previous program</span>
+							<code class="about">{previousStart}</code>
 						</button>
 					</li>
 				{/if}
@@ -69,8 +69,8 @@
 								close();
 							}}
 						>
-							<b>{example.name}</b>
-							<span>{example.about}</span>
+							<span>{example.name}</span>
+							<span class="about">{example.about}</span>
 						</button>
 					</li>
 				{/each}
@@ -127,46 +127,53 @@
 		border-color: var(--border-strong);
 	}
 
+	/* One line for each, with names and descriptions in columns */
 	ul {
-		width: 17rem;
-		max-width: calc(100vw - 16px);
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
 		margin: 0;
-		padding: 0.25rem;
+		padding: 0.25rem 0;
 		list-style: none;
 	}
 
+	li,
 	li button {
-		display: flex;
-		flex-direction: column;
-		width: 100%;
-		padding: 0.375rem 0.625rem;
-		font-size: 0.8125rem;
-		line-height: 1.35;
+		display: grid;
+		grid-template-columns: subgrid;
+		grid-column: 1 / -1;
+	}
+
+	li button {
+		column-gap: 1.25rem;
+		align-items: center;
+		height: 1.625rem;
+		padding: 0 0.75rem;
+		font-size: 0.75rem;
 		text-align: left;
 		color: var(--text-primary);
+		white-space: nowrap;
 		background: none;
 		border: none;
-		border-radius: 4px;
 	}
 
-	li b {
-		font-weight: 600;
+	li button:focus-visible {
+		outline-offset: -2px;
 	}
 
-	li span {
+	.about {
 		overflow: hidden;
 		text-overflow: ellipsis;
-		font-size: 0.75rem;
 		color: var(--text-secondary);
-		white-space: nowrap;
 	}
 
 	li button:hover {
-		background: var(--row-highlight);
+		background: var(--border-color);
 	}
 
-	li button[aria-current='true'] {
-		box-shadow: inset 2px 0 0 var(--accent-color);
+	li button[aria-current='true'],
+	li button[aria-current='true'] .about {
+		color: white;
+		background: var(--accent-fill);
 	}
 
 	.own {
@@ -176,7 +183,8 @@
 	}
 
 	@media (pointer: coarse) {
-		.right button {
+		.right button,
+		li button {
 			height: 2.25rem;
 		}
 	}

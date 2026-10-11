@@ -111,7 +111,7 @@
 		color: var(--text-primary);
 		background: var(--bg-secondary);
 		border: 1px solid var(--border-strong);
-		border-radius: 6px;
+		border-radius: 2px;
 	}
 
 	dialog::backdrop {
@@ -182,7 +182,7 @@
 		line-height: 1.6;
 		background: var(--bg-tertiary);
 		border: 1px solid var(--border-strong);
-		border-radius: 3px;
+		border-radius: 2px;
 	}
 
 	.table {
@@ -222,7 +222,7 @@
 		color: var(--text-primary);
 		background: var(--bg-tertiary);
 		border: 1px solid var(--border-color);
-		border-radius: 4px;
+		border-radius: 2px;
 	}
 
 	header button:hover {
