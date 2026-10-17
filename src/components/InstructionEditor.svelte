@@ -144,7 +144,7 @@
 	/* Same place and size as the text in the editor, which loads a moment later */
 	.placeholder {
 		margin: 0;
-		padding: 0.5rem 0.75rem 0.5rem 2.75rem;
+		padding: 0.5rem 0.75rem 0.5rem 2.125rem;
 		font-size: 0.8125rem;
 		line-height: 1.6;
 		white-space: pre-wrap;
@@ -165,11 +165,13 @@
 		border-color: var(--error-border);
 	}
 
+	/* Its two columns are the ones of the editor */
 	.remarks button {
 		display: flex;
-		gap: 0.5rem;
+		gap: 0.75rem;
+		align-items: baseline;
 		width: 100%;
-		padding: 0.25rem 0.75rem;
+		padding: 0.25rem 0.75rem 0.25rem 0.5rem;
 		font-size: 0.75rem;
 		line-height: 1.4;
 		text-align: left;
@@ -191,8 +193,9 @@
 	}
 
 	.remarks .line {
-		min-width: 1.5rem;
+		min-width: 0.875rem;
 		font-family: var(--font-mono);
+		font-size: 0.6875rem;
 		text-align: right;
 		opacity: 0.8;
 	}

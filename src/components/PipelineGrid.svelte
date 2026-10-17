@@ -37,9 +37,16 @@
 
 	const grid = $derived(app.simulation?.grid ?? null);
 
+	// The line numbers take the same place as in the editor: two digits, or more if there are more
+	const numberWidth = $derived.by(() => {
+		const digits = String(grid?.rows.at(-1)?.instr.line ?? 0).length;
+		return 22 + Math.max(0, digits - 2) * CHARACTER;
+	});
+
 	const nameWidth = $derived.by(() => {
 		const longest = Math.max(12, ...(grid?.rows.map((row) => row.instr.raw.length) ?? []));
-		return Math.round(Math.min(longest * CHARACTER + 56, Math.max(120, width * 0.4), 320));
+		const wanted = longest * CHARACTER + numberWidth + 28;
+		return Math.round(Math.min(wanted, Math.max(120, width * 0.4), 320));
 	});
 
 	//#region WINDOW
@@ -160,10 +167,11 @@
 		if (!grid || !spot || spot.row === null) return null;
 		if (spot.cycle === null) {
 			const row = grid.rows[spot.row];
+			const left = numberWidth + 8; // where the text starts
 			return {
-				left: 36,
+				left,
 				top: HEADER + row.top - scrollTop,
-				width: nameWidth - 36,
+				width: nameWidth - left,
 				height: CELL_HEIGHT
 			};
 		}
@@ -463,7 +471,9 @@
 								view.hover({ row: row.index, cycle: null })}
 							onclick={() => onNameClick(row.index)}
 						>
-							<span class="number">{row.instr.isFirst ? row.instr.line : ''}</span>
+							<span class="number" style="width: {numberWidth}px"
+								>{row.instr.isFirst ? row.instr.line : ''}</span
+							>
 							<span class="text"
 								>{#each pieces(row.instr.raw) as piece, i (i)}{#if piece.marked}<mark
 											>{piece.text}</mark
@@ -701,7 +711,6 @@
 
 	.number {
 		flex-shrink: 0;
-		width: 1.75rem;
 		font-size: 0.6875rem;
 		text-align: right;
 		color: var(--text-tertiary);

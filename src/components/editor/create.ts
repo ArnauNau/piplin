@@ -34,7 +34,8 @@ const theme = EditorView.theme({
 		fontSize: '0.6875rem'
 	},
 	'.cm-gutterElement': { lineHeight: '1.3rem' },
-	'.cm-lineNumbers .cm-gutterElement': { padding: '0 0.25rem 0 0.75rem', minWidth: '2.25rem' },
+	// Room for two digits, so the text only moves once in the rare program with a hundred lines
+	'.cm-lineNumbers .cm-gutterElement': { padding: '0 0.25rem 0 0.5rem', minWidth: '1.625rem' },
 	'.cm-cursor': { borderLeftColor: 'var(--text-primary)', borderLeftWidth: '1.5px' },
 	'.cm-activeLine': { backgroundColor: 'transparent' },
 	'&.cm-focused .cm-activeLine': { backgroundColor: 'var(--row-highlight)' },
