@@ -213,6 +213,14 @@ describe('Mistakes in a program', () => {
 		expect(messages('a: NOP\na: NOP')[0]).toContain('a is already defined');
 	});
 
+	it('mark what is wrong, or what comes before something missing', () => {
+		const marked = (line: string) => mistakesOf(line).map((e) => line.slice(e.from, e.to));
+		expect(marked('J nowhere + 4 # note')).toEqual(['nowhere + 4']);
+		expect(marked('ADD $1, $2, # note')).toEqual([',']);
+		expect(marked('ADD $1, $2,')).toEqual([',']);
+		expect(marked('LW $1, 4( # note')).toEqual(['(']);
+	});
+
 	it('tell an instruction in the wrong place from one that is written wrong', () => {
 		for (const line of ['ADD $1, $2, $3', 'ADD $1, $2', 'NOP', 'x: SYSCALL']) {
 			expect(messages(`.data\n${line}`)).toEqual([

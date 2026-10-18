@@ -1,7 +1,7 @@
 /**
- * Runs MIPS programs on a five-stage pipeline, and tells everything that happened in every cycle.
+ * Runs MIPS programs on a five-stage pipeline, and reports everything that happens in every cycle.
  *
- * `zig build web` puts this file and the WebAssembly one it needs in zig-out/web. To use them:
+ * `zig build web` puts this file and mips.wasm in zig-out/web. To use them:
  *
  *     const simulator = await loadSimulator(fetch('mips.wasm'));
  *     const result = simulator.run({ source: 'li $t0, 5' });
@@ -10,15 +10,15 @@
 export type Stage = 'fetch' | 'decode' | 'execute' | 'memory' | 'write_back';
 
 export interface Config {
-	/** The ways for a result to go straight to an instruction that needs it. Both are on by default. */
+	/** The forwarding paths. Both are on by default. */
 	forwarding?: { exToEx?: boolean; memToEx?: boolean };
-	/** Whether decode can read a register in the cycle that writes it. It can by default. */
+	/** Whether decode can read a register in the cycle that writes it. On by default. */
 	splitRegisterFile?: boolean;
-	/** How fetch guesses where branches go. `never_taken` by default, which does not follow jumps either. */
+	/** How fetch predicts branches. `never_taken` by default, which doesn't follow jumps either. */
 	predictor?: 'never_taken' | 'always_taken' | 'one_bit' | 'two_bit';
-	/** What `one_bit` and `two_bit` say about a branch they have not seen. */
+	/** What `one_bit` and `two_bit` predict for a branch they haven't seen. */
 	firstGuessTaken?: boolean;
-	/** Where branches, and jumps to a register, find out where to go. `execute` by default. */
+	/** Where branches and jumps to a register are resolved. `execute` by default. */
 	branchStage?: 'decode' | 'execute' | 'memory';
 	/** How many cycles, from 1 to 255, instructions take in execute, and loads and stores in memory. */
 	latencies?: { alu?: number; multiply?: number; divide?: number; memory?: number };
@@ -28,18 +28,18 @@ export interface Request {
 	source: string;
 	/** What the program can read from the console. */
 	input?: string;
-	/** Values to start with, by the name of the register, as in `$t0` or `$8`. */
+	/** Initial values, by register name, as in `$t0` or `$8`. */
 	registers?: Record<string, number>;
-	/** Whether the program can use any address. If not, one outside its data and stack stops it. */
+	/** Whether loads and stores can use any address. If not, one outside the data and the stack is a fault. */
 	openMemory?: boolean;
 	config?: Config;
-	/** When to give up on a program that does not end. 10,000 by default. */
+	/** Where to stop a program that doesn't end. 10,000 by default. */
 	maxCycles?: number;
 }
 
 /**
- * Something wrong with the source. Lines and columns are counted from 1. `end` is the column after the
- * last character at fault, and the same as `column` if something is missing there.
+ * An error in the source. Lines and columns are counted from 1. `end` is the column after the last
+ * character at fault, or the same as `column` if something is missing there.
  */
 export interface Mistake {
 	line: number;
@@ -53,11 +53,11 @@ export interface Instruction {
 	address: number;
 	word: number;
 	line: number;
-	/** As in `lw $t0, 4($sp)`, with labels for the places it goes to. */
+	/** As in `lw $t0, 4($sp)`. The target of a branch or a jump is its label, if it has one. */
 	text: string;
 	/** As in `lw`. */
 	name: string;
-	/** `invalid` is a word that is not an instruction. It stops the program if it gets to run. */
+	/** `invalid` is a word that isn't an instruction. Running it is a fault. */
 	kind:
 		| 'alu'
 		| 'load'
@@ -68,42 +68,42 @@ export interface Instruction {
 		| 'system_call'
 		| 'nop'
 		| 'invalid';
-	/** What does the work in execute, for `alu`. Each has its own latency. */
+	/** The unit that an `alu` instruction uses in execute. Each has its own latency. */
 	unit?: 'alu' | 'multiplier' | 'divider';
-	/** The registers of its first and second operand. A shift by a number has only the second. */
+	/** The registers of its two operands. A shift by a number only has the second. */
 	reads: [string | null, string | null];
-	/** Two for the instructions that leave their result in `HI` and `LO`. `$zero` is never here. */
+	/** Two if the result goes to `HI` and `LO`. Never `$zero`. */
 	writes: string[];
-	/** The number in it, if it has one. For loads and stores, it is what to add to the address. */
+	/** Its immediate, if it has one. For loads and stores, this is the offset. */
 	immediate?: number;
 	/** The address that a branch or a jump goes to. */
 	target?: number;
 }
 
 /**
- * An instruction in a stage. Its `id` counts the instructions in the order they were fetched, so the
- * same instruction of the program gets a new one in every iteration of a loop.
+ * An instruction in a stage. Ids are in fetch order, and in a loop the same instruction of the program
+ * has a new one in every iteration.
  */
 export interface Work {
 	id: number;
 	pc: number;
-	/** Which cycle of its work this is, and how many there are. Only there if they are several. */
+	/** Which of its cycles in this stage this is, and how many it needs. Only if it needs several. */
 	step?: number;
 	steps?: number;
 }
 
-/** Why an instruction could not leave a stage after the cycle before. `by` is the `id` of the culprit. */
+/** Why an instruction couldn't leave its stage after the last cycle. `by` is the `id` it waited for. */
 export type Wait =
 	| {
 			kind: 'data';
 			by: number;
 			register: string;
-			/** The value was not there yet, or it was and there was no way to forward it. */
+			/** The value wasn't ready yet, or there was no path to forward it. */
 			reason: 'loading' | 'computing' | 'no_forwarding';
 	  }
 	/** That instruction was still in the next stage. */
 	| { kind: 'occupied'; by: number }
-	/** That system call had not run yet. */
+	/** That system call hadn't run yet. */
 	| { kind: 'system_call'; by: number };
 
 export interface Waits {
@@ -113,8 +113,8 @@ export interface Waits {
 }
 
 /**
- * A value that went straight to an instruction. The stages are where both were in this cycle: a value
- * from `memory` had just been computed in execute, and one from `write_back` had just left memory.
+ * A forwarded value. The stages are where both instructions were in this cycle, so a value from `memory`
+ * was computed in execute in the last cycle, and one from `write_back` had just left memory.
  */
 export interface Forward {
 	register: string;
@@ -125,20 +125,20 @@ export interface Forward {
 	toStage: Stage;
 }
 
-/** Every value of 32 bits is between 0 and 4294967295. `value | 0` gives it with its sign. */
+/** All 32-bit values are unsigned. `value | 0` makes them signed. */
 export interface Cycle {
 	stages: { fetch?: Work; decode?: Work; execute?: Work; memory?: Work; writeBack?: Work };
 	waits?: Waits;
 	forwards?: Forward[];
-	/** The branch that found out in this cycle where it goes, and whether fetch had gone there. */
+	/** The branch resolved in this cycle, and whether it was predicted right. */
 	branch?: { by: number; isTaken: boolean; guessedRight: boolean };
-	/** Fetch had gone to the wrong place. The `count` instructions behind are not there in the next cycle. */
+	/** Fetch was at the wrong address. The `count` instructions behind `by` are flushed after this cycle. */
 	discard?: { by: number; stage: Stage; wrongPc: number; rightPc: number; count: number };
-	/** The address a load has read, if nothing was ever stored there. */
+	/** The address of a load, if nothing was ever stored there. */
 	unwritten?: number;
-	/** The instruction that finished in execute, and what it worked with, in the order of `reads`. */
+	/** The instruction that finished execute, and the values of its `reads`. */
 	executed?: { by: number; operands: [number, number] };
-	/** The load or store that finished in memory. */
+	/** The load or store that finished memory. */
 	access?: { by: number; kind: 'load' | 'store'; address: number; size: number; value: number };
 	writes?: { register: string; value: number }[];
 	stored?: { address: number; bytes: number[] };
@@ -159,9 +159,9 @@ export type LostCause =
 export type Status =
 	/** It reached `maxCycles`. */
 	| { kind: 'running' }
-	/** It wants to read more than there is in `input`. */
+	/** It needs more than `input` has. */
 	| { kind: 'needs_input' }
-	/** It went past its last instruction. */
+	/** It ran past its last instruction. */
 	| { kind: 'finished' }
 	| { kind: 'exited'; code: number }
 	| { kind: 'fault'; message: string; pc: number; line?: number };
@@ -175,7 +175,7 @@ export interface Run {
 	/** The state before the first cycle. */
 	start: { registers: Record<string, number>; data: { address: number; base64: string } };
 	cycles: Cycle[];
-	/** The waits of the cycle after the last one, if there would be one. */
+	/** The waits of the next cycle, if the run ended with an instruction waiting. */
 	nextWaits: Waits | null;
 	status: Status;
 	statistics: {
@@ -190,9 +190,9 @@ export interface Run {
 export type Result = Run | { mistakes: Mistake[] };
 
 /**
- * Every instruction the assembler knows, and how to write it. Names can be in capitals too. The ones
- * that take three registers also take a number as the last one, `div` and `divu` can have three
- * registers, and loads and stores can have a label as their address.
+ * Every instruction that the assembler knows, and how to write it. Uppercase works too. The ones with
+ * three registers also take a number as the last operand, `div` and `divu` also take three operands, and
+ * loads and stores also take a label as the address.
  */
 export const instructions: Record<string, string> = {
 	add: 'add $t0, $t1, $t2',
@@ -289,9 +289,9 @@ interface Exports {
 	answerPointer(): number;
 }
 
-// The request and the answer are 32-bit numbers in a row, with the bytes of a text packed into them.
-// src/service.zig reads one and writes the other, so what changes here has to change there. The names
-// are in the order of the numbers they stand for.
+// The request and the answer are arrays of 32-bit numbers, with the bytes of any text packed into them.
+// src/service.zig reads the request and writes the answer, so any change to the format has to be made there
+// too. Its tests check that these lists have the same names in the same order as the enums of the library.
 
 const HEADER_SIZE = 40; // in numbers
 const TEXT_START = 0x00400000;
@@ -306,15 +306,47 @@ const PREDICTORS = ['never_taken', 'always_taken', 'one_bit', 'two_bit'] as cons
 const STAGES = ['fetch', 'decode', 'execute', 'memory', 'write_back'] as const;
 const WAIT_KINDS = ['data', 'occupied', 'system_call'] as const;
 const WAIT_REASONS = ['loading', 'computing', 'no_forwarding'] as const;
-const KINDS = 'alu load store branch jump jump_register system_call nop invalid'.split(
-	' '
-) as Instruction['kind'][];
+const KINDS = [
+	'alu',
+	'load',
+	'store',
+	'branch',
+	'jump',
+	'jump_register',
+	'system_call',
+	'nop',
+	'invalid'
+] as const;
 const UNITS = ['alu', 'multiplier', 'divider'] as const;
 const STATUSES = ['running', 'needs_input', 'exited', 'finished', 'fault'] as const;
-const LOST_CAUSES =
-	'start data_hazard busy_execute busy_memory system_call control_hazard end'.split(
-		' '
-	) as LostCause[];
+const LOST_CAUSES = [
+	'start',
+	'data_hazard',
+	'busy_execute',
+	'busy_memory',
+	'system_call',
+	'control_hazard',
+	'end'
+] as const;
+
+/** The first bit of each field of `CycleFlags`. */
+const BIT = {
+	fetch: 0,
+	decode: 1,
+	execute: 2,
+	memory: 3,
+	writeBack: 4,
+	waits: 5,
+	forwards: 8,
+	branch: 11,
+	executed: 12,
+	access: 13,
+	discard: 14,
+	unwritten: 15,
+	writes: 16,
+	stored: 18,
+	output: 19
+};
 
 function indexOfRegister(name: string): number {
 	const bare = name.replace(/^\$+/, '').toLowerCase();
@@ -368,7 +400,7 @@ function encode({ source, input = '', registers = {}, ...rest }: Request): Uint8
 	return bytes;
 }
 
-/** Reads an answer, one thing after another. */
+/** Reads an answer in order. */
 class Reader {
 	private at = 0;
 	private readonly decoder = new TextDecoder();
@@ -390,7 +422,7 @@ class Reader {
 		return this.decoder.decode(this.bytes());
 	}
 
-	/** A loop, because `Array.from` takes several times longer. */
+	/** A loop, because `Array.from` is several times slower. */
 	several<T>(count: number, read: (this: Reader, index: number) => T): T[] {
 		const items: T[] = [];
 		for (let i = 0; i < count; i++) items.push(read.call(this, i));
@@ -473,22 +505,22 @@ class Reader {
 	}
 
 	private cycles(): Cycle[] {
-		// The same object serves for every cycle of an instruction, unless its work has several steps.
+		// An instruction has the same object in every cycle, except in the stages where it needs several.
 		const works: Work[] = [];
 		return this.list(() => {
 			const flags = this.next();
 			const stages: Cycle['stages'] = {};
-			if (flags & 1) stages.fetch = this.work(works);
-			if (flags & 2) stages.decode = this.work(works);
-			if (flags & 4) stages.execute = this.work(works);
-			if (flags & 8) stages.memory = this.work(works);
-			if (flags & 16) stages.writeBack = this.work(works);
+			if (flags & (1 << BIT.fetch)) stages.fetch = this.work(works);
+			if (flags & (1 << BIT.decode)) stages.decode = this.work(works);
+			if (flags & (1 << BIT.execute)) stages.execute = this.work(works);
+			if (flags & (1 << BIT.memory)) stages.memory = this.work(works);
+			if (flags & (1 << BIT.writeBack)) stages.writeBack = this.work(works);
 			const cycle: Cycle = { stages };
-			const waits = this.waits((flags >> 5) & 7);
+			const waits = this.waits((flags >> BIT.waits) & 7);
 			if (waits) cycle.waits = waits;
-			const forwards = (flags >> 8) & 7;
+			const forwards = (flags >> BIT.forwards) & 7;
 			if (forwards) cycle.forwards = this.several(forwards, this.forward);
-			if (flags & (1 << 11)) {
+			if (flags & (1 << BIT.branch)) {
 				const word = this.next();
 				cycle.branch = {
 					by: word >>> 2,
@@ -496,17 +528,17 @@ class Reader {
 					guessedRight: (word & 1) !== 0
 				};
 			}
-			if (flags & (1 << 12)) {
+			if (flags & (1 << BIT.executed)) {
 				cycle.executed = { by: this.next(), operands: [this.next(), this.next()] };
 			}
-			if (flags & (1 << 13)) {
+			if (flags & (1 << BIT.access)) {
 				const by = this.next();
 				const address = this.next();
 				const what = this.next();
 				const kind = what & 1 ? 'store' : 'load';
 				cycle.access = { by, kind, address, size: what >> 1, value: this.next() };
 			}
-			if (flags & (1 << 14)) {
+			if (flags & (1 << BIT.discard)) {
 				const by = this.next();
 				const what = this.next();
 				cycle.discard = {
@@ -517,13 +549,13 @@ class Reader {
 					count: what >> 8
 				};
 			}
-			if (flags & (1 << 15)) cycle.unwritten = this.next();
-			const writes = (flags >> 16) & 3;
+			if (flags & (1 << BIT.unwritten)) cycle.unwritten = this.next();
+			const writes = (flags >> BIT.writes) & 3;
 			if (writes) cycle.writes = this.several(writes, this.write);
-			if (flags & (1 << 18)) {
+			if (flags & (1 << BIT.stored)) {
 				cycle.stored = { address: this.next(), bytes: Array.from(this.bytes()) };
 			}
-			if (flags & (1 << 19)) cycle.output = this.text();
+			if (flags & (1 << BIT.output)) cycle.output = this.text();
 			return cycle;
 		});
 	}
@@ -532,7 +564,7 @@ class Reader {
 		const word = this.next();
 		const id = word >>> 1;
 		const steps = word & 1 ? this.next() : 0;
-		// They are numbered in the order of fetch, so a new one is always the next.
+		// Ids are in fetch order, so a new instruction always has the next one.
 		if (id === works.length) works.push({ id, pc: this.next() });
 		const work = works[id];
 		return steps ? { ...work, step: steps & 0xff, steps: steps >> 8 } : work;
@@ -541,9 +573,9 @@ class Reader {
 	private waits(flags: number): Waits | undefined {
 		if (!flags) return undefined;
 		const waits: Waits = {};
-		if (flags & 1) waits.fetch = this.wait();
-		if (flags & 2) waits.decode = this.wait();
-		if (flags & 4) waits.execute = this.wait();
+		if (flags & (1 << BIT.fetch)) waits.fetch = this.wait();
+		if (flags & (1 << BIT.decode)) waits.decode = this.wait();
+		if (flags & (1 << BIT.execute)) waits.execute = this.wait();
 		return waits;
 	}
 
@@ -613,14 +645,14 @@ export class Simulator {
 			const answer = mips.answerPointer() >>> 0;
 			return new Reader(new Uint32Array(mips.memory.buffer, answer, size)).result();
 		} catch (error) {
-			// Its memory cannot be trusted after this, so the next call starts again.
+			// Its memory can be corrupt, so the next call starts with a new instance.
 			this.instance = null;
 			throw error;
 		}
 	}
 }
 
-/** Prepares the simulator from the contents of mips.wasm, or a response with them. */
+/** Compiles the contents of mips.wasm, or a response with them. */
 export async function loadSimulator(
 	wasm: BufferSource | Response | Promise<Response>
 ): Promise<Simulator> {
@@ -629,7 +661,7 @@ export async function loadSimulator(
 	return new Simulator(await WebAssembly.compile(bytes));
 }
 
-/** The registers after this many cycles, by name. 0 gives the ones the program starts with. */
+/** The registers after this many cycles, by name. 0 gives the initial ones. */
 export function registersAt(run: Run, cycle: number): Record<string, number> {
 	const registers = { ...run.start.registers };
 	for (const { writes } of run.cycles.slice(0, cycle)) {
@@ -638,7 +670,7 @@ export function registersAt(run: Run, cycle: number): Record<string, number> {
 	return registers;
 }
 
-/** The bytes in memory after this many cycles, by address. The ones that are not there are 0. */
+/** The bytes in memory after this many cycles, by address. Missing addresses are 0. */
 export function memoryAt(run: Run, cycle: number): Map<number, number> {
 	const memory = new Map<number, number>();
 	const { address, base64 } = run.start.data;

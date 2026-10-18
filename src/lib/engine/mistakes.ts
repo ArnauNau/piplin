@@ -26,10 +26,13 @@ function isOneEditAway(a: string, b: string): boolean {
 export function explainMistake(mistake: Mistake, line: string): Remark {
 	// Names lose their quotes, so a label needs a word more: "there is no label called loop"
 	const said = mistake.message.replace('label `', 'label called `');
+	// If something is missing there is nothing to mark there, so it marks what comes before
+	const isMissing = mistake.end <= mistake.column;
+	const written = line.slice(0, mistake.column - 1).trimEnd().length;
 	const plain: Remark = {
 		line: mistake.line,
-		from: mistake.column - 1,
-		to: Math.max(mistake.end, mistake.column + 1) - 1,
+		from: isMissing ? Math.max(0, written - 1) : mistake.column - 1,
+		to: isMissing ? Math.max(1, written) : mistake.end - 1,
 		message: `${said[0].toUpperCase()}${said.slice(1)}.`.replace(/`/g, '')
 	};
 	const { opcode, operands } = splitLine(line);

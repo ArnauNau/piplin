@@ -119,6 +119,7 @@ describe('Explanations', () => {
 		};
 		expect(said('li $a0, 7\nli $v0, 1\nsyscall')).toBe('Prints "7".');
 		expect(said('li $v0, 5\nsyscall', '-3')).toBe('Reads -3, and leaves it in $2.');
+		expect(said('li $v0, 5\nsyscall', '5')).toBe('Reads 5, and leaves it in $2.');
 		expect(said('li $v0, 10\nsyscall')).toBe('Ends the program.');
 		expect(said('li $a0, 2\nli $v0, 17\nsyscall')).toBe('Ends the program with code 2.');
 	});
