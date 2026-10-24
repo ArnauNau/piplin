@@ -37,7 +37,9 @@ export function explainMistake(mistake: Mistake, line: string): Remark {
 	};
 	const { opcode, operands } = splitLine(line);
 	const at = line.slice(plain.from, plain.to);
-	if (/^\$\d+$/.test(at)) return { ...plain, message: TOO_MANY_REGISTERS };
+	if (/^\$\d+$/.test(at) && !normalizeRegister(at)) {
+		return { ...plain, message: TOO_MANY_REGISTERS };
+	}
 	if (!opcode || opcode.from !== plain.from) return plain;
 
 	const isUpperCase = opcode.text === opcode.text.toUpperCase();
@@ -54,6 +56,7 @@ export function explainMistake(mistake: Mistake, line: string): Remark {
 	}
 
 	if (!usage) {
+		if (!mistake.message.endsWith('an instruction')) return plain;
 		const similar = Object.keys(instructions).find((other) => isOneEditAway(other, name));
 		const hint = similar ? ` Did you mean ${inCase(similar)}?` : '';
 		return { ...plain, message: `${opcode.text} isn't a supported instruction.${hint}` };

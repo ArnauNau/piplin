@@ -146,6 +146,29 @@ describe('Explanations', () => {
 		expect(flush?.links[0].from.exec).toBe(0);
 	});
 
+	it('say why an instruction fails, and what goes with it', () => {
+		const sim = run('LUI $2, 0x7fff\nADD $3, $2, $2\nBEQ $3, $0, end\nNOP\nend: NOP');
+		const cells = sim.grid.rows.map((row) =>
+			[...row.cells.values()].flat().map((cell) => cell.text)
+		);
+		expect(cells[1]).toEqual(['F', 'D', 'E!', 'M', 'W']);
+		expect(cells.slice(2)).toEqual([['F', 'D', '~~'], ['F', '~~'], []]);
+
+		expect(explain(sim, 1, 4)?.text).toStartWith(
+			'Arithmetic overflow: 2147418112 + 2147418112. Instructions behind it are flushed. ' +
+				'$2 = 2147418112, forwarded from LUI in execute.'
+		);
+		expect(explain(sim, 1, 6)?.text).toBe('Stops the program.');
+		const flushed = explain(sim, 2, 5);
+		expect(flushed?.stage).toBe('Flushed');
+		expect(flushed?.text).toBe('ADD failed: arithmetic overflow.');
+		expect(flushed?.links).toEqual([{ from: { exec: 1, cycle: 4 }, kind: 'wait' }]);
+
+		const last = run('LW $1, 2($0)', { latencies: { alu: 1, mul: 1, div: 1, mem: 2 } });
+		expect(explain(last, 0, 4)?.text).toBe('Accesses memory.');
+		expect(explain(last, 0, 5)?.text).toBe('Misaligned address 0x00000002.');
+	});
+
 	it('count stalls once per cycle, for both sides', () => {
 		const { result } = run('LW $1, 0($2)\nADD $3, $1, $4');
 		const victim = summarizeStalls(result, 1);

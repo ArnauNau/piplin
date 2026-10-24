@@ -204,6 +204,9 @@ describe('Mistakes in a program', () => {
 		const [error] = mistakesOf('NOP\n  ADD $1, foo, $2 # note');
 		expect(error).toMatchObject({ line: 2, from: 10, to: 13 });
 		expect(messages('ADD $32, $1, $1')[0]).toContain('32 registers');
+		expect(messages('MUL $2, $1, 7')).toEqual(['MUL overwrites $1: use another register.']);
+		expect(messages('LI $1, 9223372036854775808')).toEqual(['Number too large (64b).']);
+		expect(messages('5 foo')[0]).toContain('Expected an instruction');
 		expect(messages('ADDI $1, $2, $3')[0]).toContain('write ADD.');
 		expect(messages('ADD $1, $2')[0]).toContain('Missing operands');
 		expect(messages('ADD $1, $2, $3, $4')[0]).toContain('Too many');

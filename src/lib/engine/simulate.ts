@@ -225,15 +225,21 @@ export function toResult(
 			if (state.stages.writeBack) trace[state.stages.writeBack.id].output = state.output;
 		}
 
-		// What is discarded is gone in the next cycle. It is drawn there once more, crossed out.
-		if (state.discard) {
-			const until = STAGES.findIndex(([key]) => key === state.discard?.stage);
+		if (state.failure) {
+			const { by, message } = state.failure;
+			trace[by].failure = { cycle, message };
+		}
+
+		// What is flushed is gone in the next cycle. It is drawn there once more, crossed out.
+		const flush = state.failure ?? state.discard; // never both
+		if (flush) {
+			const until = STAGES.findIndex(([key]) => key === flush.stage);
 			for (const [key, stage] of STAGES.slice(0, until)) {
 				const work = state.stages[key];
 				if (!work) continue;
 				const instance = trace[work.id];
 				instance.timeline.push({ stage, flushed: true });
-				instance.discardedBy = state.discard.by;
+				instance.discardedBy = flush.by;
 			}
 		}
 	});

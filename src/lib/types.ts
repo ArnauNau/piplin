@@ -41,7 +41,7 @@ export interface CycleEntry {
 	cycleInStage?: number; // for multi-cycle stages: which cycle (1, 2, 3...)
 	totalCycles?: number; // for multi-cycle stages: total cycles in this stage
 	forwardingFrom?: ForwardingInfo[]; // only in the first cycle of execute
-	flushed?: boolean; // should not have been fetched
+	flushed?: boolean; // thrown away, because of a wrong guess, a jump or a failure
 	wait?: Wait; // why it stays where it is
 }
 
@@ -80,6 +80,7 @@ export interface ExecutionInstance {
 	writes: { register: string; value: number }[];
 	guess?: Guess; // for branches
 	discardedBy?: ExecutionId;
+	failure?: { cycle: number; message: string }; // why it stops the program, and when that is known
 	output?: string; // what it printed
 }
 

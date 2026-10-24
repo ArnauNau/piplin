@@ -236,7 +236,8 @@ function explainDecode(result: SimulationResult, instance: ExecutionInstance): P
 function explainForwards(
 	result: SimulationResult,
 	entry: CycleEntry,
-	cycle: number
+	cycle: number,
+	show = (value: number, register: string) => formatValue(result, value, register)
 ): Pick<Explanation, 'lines' | 'links' | 'registers'> {
 	const found: Reason = { lines: [], links: [], registers: [] };
 	for (const fwd of entry.forwardingFrom ?? []) {
@@ -245,7 +246,7 @@ function explainForwards(
 		if (!at) continue;
 		found.lines.push([
 			reg(fwd.register),
-			` = ${formatValue(result, fwd.value, fwd.register)}, forwarded from `,
+			` = ${show(fwd.value, fwd.register)}, forwarded from `,
 			op(producer.instruction),
 			` in ${STAGE_NAMES[fwd.fromStage].toLowerCase()}.`
 		]);
@@ -277,8 +278,9 @@ function explainExecute(
 	instance: ExecutionInstance,
 	cycle: number
 ): Part[][] {
-	const show = (value: number) => formatValue(result, value);
 	const { instruction: instr, operands, writes } = instance;
+	// a sum that goes over the limit is easier to see in decimal
+	const show = (value: number) => (instance.failure ? String(value) : formatValue(result, value));
 	switch (instr.kind) {
 		case 'alu': {
 			if (!operands) return [['Calculates the result.']];
@@ -384,6 +386,7 @@ function explainWriteback(
 	cycle: number
 ): Part[][] {
 	const { writes, instruction } = instance;
+	if (instance.failure) return [['Stops the program.']];
 	if (instruction.kind === 'system_call') return explainSystemCall(result, instance, cycle);
 	if (writes.length > 0) {
 		return writes.map(({ register, value }) => [
@@ -461,17 +464,32 @@ function explainStall(
 	]);
 }
 
+/** Why an instruction fails, in the cell where it does. */
+function explainFailure(result: SimulationResult, instance: ExecutionInstance): Part[][] {
+	const { failure, instruction, operands, executionId } = instance;
+	const { message } = failure!;
+	const reason = message[0].toUpperCase() + message.slice(1);
+	const sum =
+		instruction.kind === 'alu' && operands
+			? `: ${calculation(instruction, operands, String)}`
+			: '';
+	const flushes = result.trace.some(({ discardedBy }) => discardedBy === executionId);
+	return [[`${reason}${sum}.`], ...(flushes ? [['Instructions behind it are flushed.']] : [])];
+}
+
 function explainDiscard(result: SimulationResult, instance: ExecutionInstance, cycle: number) {
 	const culprit =
 		instance.discardedBy === undefined ? undefined : result.trace[instance.discardedBy];
 	if (!culprit) return { lines: [["Shouldn't have been fetched."]], links: [], registers: [] };
 	const isBranch = culprit.instruction.kind === 'branch';
 	const lines: Part[][] = [
-		[
-			"Shouldn't have been fetched: ",
-			op(culprit.instruction),
-			isBranch ? ' was mispredicted.' : ' jumps somewhere else.'
-		]
+		culprit.failure
+			? [op(culprit.instruction), ` failed: ${culprit.failure.message}.`]
+			: [
+					"Shouldn't have been fetched: ",
+					op(culprit.instruction),
+					isBranch ? ' was mispredicted.' : ' jumps somewhere else.'
+				]
 	];
 	const from = { exec: culprit.executionId, cycle: cycle - 1 };
 	return { lines, links: [{ from, kind: 'wait' as const }], registers: [] };
@@ -539,7 +557,11 @@ export function explainCell(
 			break;
 	}
 
-	const { lines, links, registers } = explainForwards(result, entry, cycle);
+	const fails = instance.failure?.cycle === cycle;
+	if (fails) explanation.lines = explainFailure(result, instance);
+
+	const show = fails ? String : undefined; // as in the sum that it explains
+	const { lines, links, registers } = explainForwards(result, entry, cycle, show);
 	explanation.lines.push(...lines);
 	explanation.links.push(...links);
 	explanation.registers.push(...registers);

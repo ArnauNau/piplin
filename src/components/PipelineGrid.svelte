@@ -525,6 +525,7 @@
 								{
 									forwarded: cell.forwarded,
 									warned: cell.warned,
+									failed: cell.failed,
 									'after-run': cell.afterRun,
 									'before-run': cell.beforeRun
 								}
@@ -853,6 +854,13 @@
 	/* Something here is probably not what the program wanted */
 	.warned {
 		box-shadow: inset 0 -4px 0 var(--warned);
+	}
+
+	/* The instruction fails here, and stops the program */
+	.failed {
+		color: var(--error-text);
+		background: var(--bg-primary);
+		box-shadow: inset 0 0 0 2px var(--error-color);
 	}
 
 	.ring {

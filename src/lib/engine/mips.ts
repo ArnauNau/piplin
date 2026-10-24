@@ -20,7 +20,7 @@ export interface Config {
 	firstGuessTaken?: boolean;
 	/** Where branches and jumps to a register are resolved. `execute` by default. */
 	branchStage?: 'decode' | 'execute' | 'memory';
-	/** How many cycles, from 1 to 255, instructions take in execute, and loads and stores in memory. */
+	/** How many cycles instructions take in execute, and loads and stores in memory. From 1, the default, to 255. */
 	latencies?: { alu?: number; multiply?: number; divide?: number; memory?: number };
 }
 
@@ -38,8 +38,9 @@ export interface Request {
 }
 
 /**
- * An error in the source. Lines and columns are counted from 1. `end` is the column after the last
- * character at fault, or the same as `column` if something is missing there.
+ * An error in the source. Lines and columns are counted from 1, and columns count characters as
+ * JavaScript strings do. `end` is the column after the last character at fault, or the same as `column` if
+ * something is missing there.
  */
 export interface Mistake {
 	line: number;
@@ -134,6 +135,12 @@ export interface Cycle {
 	branch?: { by: number; isTaken: boolean; guessedRight: boolean };
 	/** Fetch was at the wrong address. The `count` instructions behind `by` are flushed after this cycle. */
 	discard?: { by: number; stage: Stage; wrongPc: number; rightPc: number; count: number };
+	/**
+	 * An instruction failed. The `count` instructions behind it are flushed after this cycle, and the
+	 * program stops when it is in write back, unless a branch before it turns out to be mispredicted. System
+	 * calls and jumps to a bad address aren't here, because they stop the program at once.
+	 */
+	failure?: { by: number; stage: Stage; message: string; count: number };
 	/** The address of a load, if nothing was ever stored there. */
 	unwritten?: number;
 	/** The instruction that finished execute, and the values of its `reads`. */
@@ -142,7 +149,7 @@ export interface Cycle {
 	access?: { by: number; kind: 'load' | 'store'; address: number; size: number; value: number };
 	writes?: { register: string; value: number }[];
 	stored?: { address: number; bytes: number[] };
-	/** What the program printed. */
+	/** What the program printed. A character that takes several cycles to print is in the last one. */
 	output?: string;
 }
 
@@ -164,6 +171,7 @@ export type Status =
 	/** It ran past its last instruction. */
 	| { kind: 'finished' }
 	| { kind: 'exited'; code: number }
+	/** `pc` and `line` are those of the instruction that failed, or of the jump to a bad address. */
 	| { kind: 'fault'; message: string; pc: number; line?: number };
 
 export interface Run {
@@ -191,8 +199,8 @@ export type Result = Run | { mistakes: Mistake[] };
 
 /**
  * Every instruction that the assembler knows, and how to write it. Uppercase works too. The ones with
- * three registers also take a number as the last operand, `div` and `divu` also take three operands, and
- * loads and stores also take a label as the address.
+ * three registers also take a number as the last operand, except `sllv`, `srlv` and `srav`. `div` and `divu`
+ * also take three operands, and loads and stores also take a label as the address.
  */
 export const instructions: Record<string, string> = {
 	add: 'add $t0, $t1, $t2',
@@ -345,7 +353,8 @@ const BIT = {
 	unwritten: 15,
 	writes: 16,
 	stored: 18,
-	output: 19
+	output: 19,
+	failure: 20
 };
 
 function indexOfRegister(name: string): number {
@@ -385,7 +394,7 @@ function encode({ source, input = '', registers = {}, ...rest }: Request): Uint8
 	header[5] = check('branchStage', STAGES.indexOf(config.branchStage ?? 'execute') - 1, 0, 2);
 	const { alu = 1, multiply = 1, divide = 1, memory = 1 } = latencies;
 	[alu, multiply, divide, memory].forEach(
-		(cycles, i) => (bytes[24 + i] = check('a latency', cycles, 0, 255))
+		(cycles, i) => (bytes[24 + i] = check('a latency', cycles, 1, 255))
 	);
 	for (const [name, value] of Object.entries(registers)) {
 		const index = indexOfRegister(name);
@@ -505,9 +514,12 @@ class Reader {
 	}
 
 	private cycles(): Cycle[] {
+		// A program can print the bytes of one character in different cycles.
+		const output = new TextDecoder('utf-8', { ignoreBOM: true });
+		let printed: Cycle | undefined;
 		// An instruction has the same object in every cycle, except in the stages where it needs several.
 		const works: Work[] = [];
-		return this.list(() => {
+		const cycles = this.list(() => {
 			const flags = this.next();
 			const stages: Cycle['stages'] = {};
 			if (flags & (1 << BIT.fetch)) stages.fetch = this.work(works);
@@ -555,9 +567,22 @@ class Reader {
 			if (flags & (1 << BIT.stored)) {
 				cycle.stored = { address: this.next(), bytes: Array.from(this.bytes()) };
 			}
-			if (flags & (1 << BIT.output)) cycle.output = this.text();
+			if (flags & (1 << BIT.output)) {
+				const text = output.decode(this.bytes(), { stream: true });
+				if (text) cycle.output = text;
+				printed = cycle;
+			}
+			if (flags & (1 << BIT.failure)) {
+				const by = this.next();
+				const what = this.next();
+				const stage = STAGES[what & 0xff];
+				cycle.failure = { by, stage, message: this.text(), count: what >> 8 };
+			}
 			return cycle;
 		});
+		const rest = output.decode();
+		if (printed && rest) printed.output = (printed.output ?? '') + rest;
+		return cycles;
 	}
 
 	private work(works: Work[]): Work {
@@ -619,6 +644,17 @@ class Reader {
 	}
 }
 
+/** Columns are bytes in the engine. This makes them positions of the text, as JavaScript has it. */
+function toTextColumns(mistakes: Mistake[], source: string): Mistake[] {
+	const lines = source.split('\n');
+	const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+	return mistakes.map((mistake) => {
+		const bytes = new TextEncoder().encode(lines[mistake.line - 1]);
+		const toText = (column: number) => decoder.decode(bytes.subarray(0, column - 1)).length + 1;
+		return { ...mistake, column: toText(mistake.column), end: toText(mistake.end) };
+	});
+}
+
 function toBase64(bytes: Uint8Array): string {
 	let text = '';
 	for (const byte of bytes) text += String.fromCharCode(byte);
@@ -643,7 +679,9 @@ export class Simulator {
 			const size = mips.run(pointer, bytes.length) >>> 0;
 			if (size === 0) throw new Error('not enough memory');
 			const answer = mips.answerPointer() >>> 0;
-			return new Reader(new Uint32Array(mips.memory.buffer, answer, size)).result();
+			const result = new Reader(new Uint32Array(mips.memory.buffer, answer, size)).result();
+			if (!('mistakes' in result)) return result;
+			return { mistakes: toTextColumns(result.mistakes, request.source) };
 		} catch (error) {
 			// Its memory can be corrupt, so the next call starts with a new instance.
 			this.instance = null;
