@@ -268,7 +268,7 @@ function explainGuess(instance: ExecutionInstance): Part[][] {
 		[
 			guess.right
 				? 'Predicted correctly.'
-				: 'Mispredicted: the instructions fetched after it are flushed.'
+				: 'Mispredicted: instructions fetched after it are flushed.'
 		]
 	];
 }
